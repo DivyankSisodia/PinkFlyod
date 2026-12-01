@@ -223,3 +223,35 @@ def test_post_card_never_invents_numbers():
     tl = resolve(doc)
     spec = next(s for s in tl["rasters"].values() if s["kind"] == "reddit_card")
     assert spec["metrics"] == {"upvotes": None, "comments": None} and spec["author"] is None
+
+
+@needs_ffmpeg
+def test_local_qwen_take_uses_whisper_timings_and_pace(settings, monkeypatch):
+    from shorts_studio.render.ffmpeg import run
+    from shorts_studio.speech import qwen
+    from shorts_studio.timeline.words import Word
+    calls = []
+
+    def speak(text, speaker, out_dir):
+        calls.append((text, speaker))
+        path = out_dir / "qwen.wav"
+        run(["-f", "lavfi", "-i", "sine=f=220:d=2.0", str(path)])
+        # Whisper mishears "dunk" as "duck"; the caption must keep the script's word.
+        return path, [Word("Watch", 0.1, 0.4), Word("that", 0.45, 0.7), Word("duck.", 0.75, 1.9)], speaker
+
+    monkeypatch.setattr(qwen, "speak", speak)
+    take = takes.generate(settings, "Watch that dunk.", "qwen", "ryan", 0)
+    assert take["provider"] == "qwen" and take["timing"] == "aligned"
+    assert [w[0] for w in take["words"]] == ["Watch", "that", "dunk."]
+    assert take["words"][0][1] == pytest.approx(0.1) and abs(take["duration_s"] - 2.0) < 0.05
+    assert takes.generate(settings, "Watch that dunk.", "qwen", "ryan", 0) == take and len(calls) == 1
+    faster = takes.generate(settings, "Watch that dunk.", "qwen", "ryan", 25)
+    assert abs(faster["duration_s"] - 1.6) < 0.05 and faster["words"][0][1] == pytest.approx(0.08)
+    with pytest.raises(takes.TakeError):
+        takes.generate(settings, "Watch that dunk.", "qwen", "ryan", 80)
+
+
+def test_local_voice_lists_english_speakers_first():
+    from shorts_studio.speech import qwen
+    voices = qwen.voices()
+    assert [v["id"] for v in voices[:2]] == ["aiden", "ryan"] and {v["locale"] for v in voices[:2]} == {"en"}

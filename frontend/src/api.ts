@@ -31,7 +31,7 @@ async function call<T>(method: string, path: string, body?: unknown, init: Reque
 }
 
 export type Ownership = "own" | "licensed" | "third_party" | "unknown"
-export type VoiceProvider = "edge" | "system" | "elevenlabs"
+export type VoiceProvider = "edge" | "system" | "elevenlabs" | "qwen"
 export type AIProvider = "opencode" | "elevenlabs"
 export type ProviderOption = { id: string; name: string }
 export type ProviderSettings = {
@@ -108,7 +108,7 @@ export const api = {
   voices: (provider: VoiceProvider) =>
     call<{ provider: string; online: boolean; voices: VoiceOption[] }>("GET", `/api/voices?provider=${provider}`),
   generateTake: (pid: string, body: {
-    scene_id: string; text: string; provider: string; voice_id: string; rate_pct: number; model_id?: string
+    scene_id: string; text: string; provider: string; voice_id: string; rate_pct: number; model_id?: string; budget_s?: number; draft_job_id?: string; beat_lines?: string[]
   }) =>
     call<{ job_id: string }>("POST", `/api/projects/${pid}/takes`, body),
   uploadTake: (pid: string, sceneId: string, text: string, file: Blob, filename: string, method: "recorded" | "imported") => {
@@ -137,8 +137,8 @@ export const api = {
   draftScript: (topic: string, country: string) => call<{ job_id: string }>("POST", "/api/drafts/topic", { topic, country }),
   draftPublish: (projectId: string, revision: number, notes: string) =>
     call<{ job_id: string }>("POST", `/api/projects/${projectId}/publish-draft`, { revision, notes }),
-  draftIntro: (projectId: string, revision: number, notes: string) =>
-    call<{ job_id: string }>("POST", `/api/projects/${projectId}/intro-draft`, { revision, notes }),
+  draftIntro: (projectId: string, revision: number, notes: string, style: "hook" | "story" = "story") =>
+    call<{ job_id: string }>("POST", `/api/projects/${projectId}/intro-draft`, { revision, notes, style }),
   addGameplay: (paths: string[], tags: string[]) =>
     call<{ clips: GameplayClip[]; errors: { path: string; error: string }[] }>("POST", "/api/gameplay", { paths, tags }),
   sampleGameplay: () => call<{ job_id: string }>("POST", "/api/gameplay/sample"),

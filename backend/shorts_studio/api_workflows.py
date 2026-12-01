@@ -37,6 +37,7 @@ class DraftRequest(BaseModel):
 class IntroRequest(BaseModel):
     revision: int = Field(ge=1)
     notes: str = Field(default="", max_length=500)
+    style: Literal["hook", "story"] = "hook"
 
 
 def _import_urls(settings: Settings, db: Database, jobs: JobManager, store: ProjectStore, ctx: JobContext,
@@ -89,16 +90,13 @@ def _import_urls(settings: Settings, db: Database, jobs: JobManager, store: Proj
                 source["url"] = url
                 imports.append((new_id("src"), source, extra))
             records = [(source_id, record) for source_id, record, _ in imports]
-            seconds = defaults.QUICK_SHORT_DEFAULT_S
             if clip_id:
-                duration = sum(min(seconds, entry[3]["duration_s"]) for entry in sources)
+                duration = sum(record["fingerprint"]["duration_s"] for _, record in records)
                 pick = gameplay.pick(settings, db, clip_id, duration, project_id=None, scene_id=None)
                 doc = presets.clips_over_gameplay(records, pick, title=sources[0][1], country=body.country,
-                                                  layout=body.layout, entry_seconds=seconds)
-            elif len(records) == 1:
-                doc = presets.quick_short(records, title=sources[0][1], country=body.country)
+                                                  layout=body.layout)
             else:
-                doc = presets.from_files(records, title=sources[0][1], country=body.country, entry_seconds=seconds)
+                doc = presets.from_files(records, title=sources[0][1], country=body.country)
             doc["origin"]["input"] = "url"
             doc["publish_meta"]["source_links"] = [entry[2] for entry in sources]
             doc = store.create(doc)
@@ -215,6 +213,6 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
         config = ai.read()
         if not config.get("OPENCODE_GO_API_KEY") or not config.get("OPENCODE_GO_MODEL"):
             raise HTTPException(422, "Save an OpenCode Go API key and writing model in AI settings first.")
-        job_id = jobs.submit("intro_draft", lambda ctx: intro.draft(settings, config, loaded.doc, body.notes, ctx),
+        job_id = jobs.submit("intro_draft", lambda ctx: intro.draft(settings, config, loaded.doc, body.notes, ctx, style=body.style),
                              project_id=project_id, pool="media")
         return {"job_id": job_id}

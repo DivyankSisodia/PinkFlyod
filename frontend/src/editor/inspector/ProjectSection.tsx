@@ -90,6 +90,14 @@ export function ProjectSection() {
             onChange={(e) => apply((d) => ops.setCap(d, e.target.checked ? ops.QUICK_SHORT_CAP_S : null))} />
           Keep it under {ops.QUICK_SHORT_CAP_S} s (Quick Short)
         </label>
+        <label className="slider"><span>Export frame rate</span>
+          <select value={doc.output.fps} onChange={(e) => {
+            const fps = Number(e.target.value) as typeof doc.output.fps
+            apply((d) => { d.output.fps = fps })
+          }}>
+            {[24, 25, 30, 50, 60, 120].map(fps => <option key={fps} value={fps}>{fps} fps</option>)}
+          </select>
+        </label>
         <label className="slider"><span>Audience</span>
           <select value={doc.audience.country} data-testid="audience"
             onChange={(e) => apply((d) => ops.setAudienceCountry(d, e.target.value as "US" | "CA" | "BOTH"))}>
@@ -195,7 +203,7 @@ export function ProjectSection() {
               <select value={c.style.preset} data-testid="caption-preset"
                 onChange={(e) => apply((d) => ops.setCaptions(d, { preset: e.target.value as "bold" }))}>
                 <option value="bold">bold, highlighted word</option><option value="boxed">boxed</option>
-                <option value="karaoke">karaoke</option><option value="clean">clean</option><option value="minimal">minimal</option>
+                <option value="pop">word pop</option><option value="karaoke">karaoke</option><option value="clean">clean</option><option value="minimal">minimal</option>
               </select>
             </label>
             <Slider label="Size" value={c.style.text.font_size_px} min={40} max={140} step={2} fmt={(v) => `${v} px`}

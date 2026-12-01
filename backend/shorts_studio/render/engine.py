@@ -10,6 +10,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from .. import ai_log
 from ..config import Settings
 from ..db import Database
 from ..ids import new_id
@@ -193,6 +194,15 @@ def render_project(settings: Settings, db: Database, doc: dict, renders_dir: Pat
                           loudness_target=loud["target_lufs"] if (expect_audio and loud["enabled"]
                                                                   and fcmd.meta["audio"] == "track") else None,
                           audio_silent=audio_silent or fcmd.meta["audio"] == "silent", cancel=cancel)
+        caption_schedule = [
+            {"scene_id": scene["id"], "scene_start_s": scene["start_s"],
+             "cues": [cue for cue in scene["overlays"] if cue["kind"] == "caption"]}
+            for scene in timeline["scenes"]
+        ]
+        ai_log.write({"event": "render_verification", "job_id": job_id, "project_id": doc["id"],
+                      "revision": doc["revision"], "fps": output["fps"], "frames": frames,
+                      "duration_s": timeline["duration_s"], "caption_schedule": caption_schedule,
+                      "verification": report_v}, [])
         if not report_v["ok"]:
             raise RenderError("The exported file failed its checks: " + ", ".join(report_v["failed"]) + ".",
                               verify=report_v)

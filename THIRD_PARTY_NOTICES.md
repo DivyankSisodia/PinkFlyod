@@ -70,3 +70,17 @@ FFmpeg or Python on your machine when you ask for them. They are not copied from
 
 Shorts Studio calls FFmpeg and ffprobe as separate programs found on your `PATH`. They are not distributed
 with this repository. FFmpeg builds that include libx264 are licensed under the GPL; see https://ffmpeg.org/legal.html.
+
+## Local voice (optional `local-voice` extra)
+
+`backend/shorts_studio/speech/qwen.py` follows the approach of YouTube-Short-Generator by
+MaddoxRVS — https://github.com/Maddox-RVS (Qwen3-TTS speech plus Whisper word timestamps). No code from that
+AGPL-3.0 project is included; Shorts Studio calls these packages directly when the extra is installed:
+
+| Package | License |
+|---|---|
+| qwen-tts (Qwen3-TTS) | Apache-2.0 |
+| openai-whisper | MIT |
+| soundfile | BSD-3-Clause |
+
+The Qwen3-TTS and Whisper model weights download from their publishers on first use and are not redistributed.

@@ -17,7 +17,7 @@ from ..config import Settings
 from ..db import now_iso
 from ..render.ffmpeg import CancelToken, probe_json, run
 from ..timeline.words import Word, anchored_timings, normalize_text, text_sha256, to_lists, tokenize, transfer_timings
-from . import engines
+from . import engines, qwen
 
 TAKE_VERSION = 2          # 2: Windows voice timings fixed (SAPI word positions assume 16 kHz audio)
 RATE = 48000
@@ -138,14 +138,20 @@ def _cached(settings: Settings, key: str) -> dict | None:
 
 def generate(settings: Settings, text: str, provider: str, voice_id: str, rate_pct: int = 0,
              cancel: CancelToken | None = None, *, model_id: str | None = None, config: dict | None = None,
+             previous_text: str = "", next_text: str = "",
              on_audio: Callable[[], None] | None = None) -> dict:
     """A take for ``text`` in this voice (from the store when it was made before)."""
     text = normalize_text(text)
     if not text:
         raise TakeError("There is no text to speak.")
-    if provider not in ("edge", "system", "elevenlabs"):
+    if provider not in ("edge", "system", "elevenlabs", "qwen"):
         raise TakeError("Choose a narration provider first.")
     parts = ["tts", provider, voice_id, str(rate_pct), text]
+    if provider == "qwen":
+        if not -30 <= rate_pct <= 50:
+            raise TakeError("Local voice pace must be between −30% and +50%.")
+        parts.extend([qwen.MODEL_ID, qwen.STYLE])
+    context = {}
     if provider == "elevenlabs":
         config = config if config is not None else providers.ProviderSettings(settings).read()
         if not model_id or not voice_id:
@@ -153,6 +159,9 @@ def generate(settings: Settings, text: str, provider: str, voice_id: str, rate_p
         if not -30 <= rate_pct <= 100:
             raise TakeError("ElevenLabs pace must be between −30% and +100%.")
         parts.append(model_id)
+        if model_id != "eleven_v3" and (previous_text or next_text):
+            context = {"previous_text": previous_text, "next_text": next_text}
+            parts.extend(["neighbors-v1", previous_text, next_text])
     key = _key(*parts)
     hit = _cached(settings, key)
     if hit:
@@ -163,11 +172,14 @@ def generate(settings: Settings, text: str, provider: str, voice_id: str, rate_p
         work = Path(tmpd)
         if provider == "edge":
             audio, native, used_voice = engines.edge(text, voice_id, rate_pct, work)
+        elif provider == "qwen":
+            extra_tempo = 1.0 + rate_pct / 100.0
+            audio, native, used_voice = qwen.speak(text, voice_id, work)
         elif provider == "elevenlabs":
             api_rate = min(20, rate_pct)
             if rate_pct > 20:
                 extra_tempo = (1.0 + rate_pct / 100.0) / 1.2
-            audio, native, used_voice = providers.speech(config, text, voice_id, model_id, api_rate, work)
+            audio, native, used_voice = providers.speech(config, text, voice_id, model_id, api_rate, work, **context)
         else:
             audio, native, used_voice = engines.system(text, voice_id, rate_pct, work)
         if cancel is not None:
@@ -180,7 +192,8 @@ def generate(settings: Settings, text: str, provider: str, voice_id: str, rate_p
     if native:
         if abs(extra_tempo - 1.0) > 1e-4:
             native = [Word(w.text, round(w.start / extra_tempo, 3), round(w.end / extra_tempo, 3)) for w in native]
-        words, timing = transfer_timings(tokens, native, dur), "native"
+        words = transfer_timings(tokens, native, dur)
+        timing = "aligned" if provider == "qwen" else "native"
     else:
         words, pinned = anchored_timings(tokens, dur, _silences(wav))
         timing = "estimated"
@@ -278,3 +291,37 @@ def from_audio(settings: Settings, src: Path, text: str, method: str) -> dict:
     words, _pinned = anchored_timings(tokenize(text), dur, _silences(wav))
     return _record(settings, key, wav, text, words, "estimated", method=method, provider=None, voice_id=None,
                    rate_pct=None)
+
+
+def assemble(settings: Settings, parts: list[tuple[float, dict]], text: str, cancel: CancelToken) -> dict:
+    """Place normalized mono PCM takes on the scene clock and shift caption times with them."""
+    import wave
+
+    key = _key("beat-track-v1", *(f"{start}:{take['id']}" for start, take in parts))
+    hit = _cached(settings, key)
+    if hit:
+        return hit
+    wav, _ = _paths(settings, key)
+    wav.parent.mkdir(parents=True, exist_ok=True)
+    words = []
+    with tempfile.TemporaryDirectory(dir=wav.parent) as work:
+        tmp = Path(work) / "track.wav"
+        with wave.open(str(tmp), "wb") as output:
+            output.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+            for start, take in parts:
+                cancel.check("assemble voice")
+                offset = round(start * RATE)
+                gap = offset - output.getnframes()
+                if gap < 0:
+                    raise TakeError("Two narration beats overlap. Shorten the earlier line.")
+                output.writeframes(b"\x00\x00" * gap)
+                with wave.open(str(settings.resolve_media_path(take["audio_path"])), "rb") as src:
+                    output.writeframes(src.readframes(src.getnframes()))
+                words.extend(Word(word, round(start + a, 3), round(start + b, 3))
+                             for word, a, b in take["words"])
+        tmp.replace(wav)
+    first = parts[0][1]
+    kinds = {t["timing"] for _, t in parts}
+    timing = "estimated" if "estimated" in kinds else "aligned" if "aligned" in kinds else "native"
+    return _record(settings, key, wav, text, words, timing, method="tts", provider=first["provider"],
+                   voice_id=first["voice_id"], rate_pct=first["rate_pct"], model_id=first.get("model_id"))

@@ -11,7 +11,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from .config import Settings
-from . import providers
+from .narration_plan import MAX_BEATS
+from . import ai_log, providers
 from .db import Database
 from .jobs import JobError, JobManager
 from .media import gameplay, importer, samples
@@ -21,7 +22,8 @@ from .render import ffmpeg as ff
 from .render import sfx
 from .render.engine import RenderError, preview_clip
 from .render.raster import RasterStore
-from .speech import engines, takes
+from .speech import engines, qwen, story, takes
+from .timeline.resolve import resolve
 
 AUDIO_UPLOAD = {".webm", ".ogg", ".wav", ".mp3", ".m4a", ".aac", ".flac", ".opus", ".mp4", ".mov"}
 
@@ -44,6 +46,9 @@ class TakeBody(BaseModel):
     voice_id: str = ""
     rate_pct: int = 0
     model_id: str | None = None
+    budget_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    beat_lines: list[str] | None = Field(default=None, min_length=1, max_length=MAX_BEATS)
+    draft_job_id: str | None = Field(default=None, max_length=80)
 
 
 class SpeedTakeBody(BaseModel):
@@ -102,7 +107,7 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
     async def create_from_script(body: ScriptBody):
         if body.country not in ("US", "CA", "BOTH"):
             raise HTTPException(400, "Unknown audience.")
-        if body.voice_provider not in (None, "edge", "system", "elevenlabs"):
+        if body.voice_provider not in (None, "edge", "system", "elevenlabs", "qwen"):
             raise HTTPException(400, "Unknown voice provider.")
         pick = None
         try:
@@ -122,6 +127,8 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
                 doc["voice"] = {"provider": "system", "voice_id": "", "rate_pct": 0}
             elif body.voice_provider == "elevenlabs":
                 doc["voice"] = ai.narration_voice()
+            elif body.voice_provider == "qwen":
+                doc["voice"] = {"provider": "qwen", "voice_id": qwen.DEFAULT_SPEAKER, "rate_pct": 0}
             if body.from_topic and body.kind == "script":
                 doc["origin"]["input"] = "topic"
             if pick:
@@ -171,6 +178,8 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             return {"provider": "edge", "online": online, "voices": items}
         if provider == "system":
             return {"provider": "system", "online": True, "voices": await asyncio.to_thread(engines.system_voices)}
+        if provider == "qwen":
+            return {"provider": provider, "online": qwen.available(), "voices": qwen.voices()}
         if provider == "elevenlabs":
             try:
                 entries = await asyncio.to_thread(ai.options, "elevenlabs", "voices")
@@ -182,18 +191,67 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
 
     @app.post("/api/projects/{pid}/takes")
     def generate_take(pid: str, body: TakeBody):
-        load(pid)
-        config = ai.read() if body.provider == "elevenlabs" else None
+        doc = load(pid).doc
+        # Story drafts also need the OpenCode settings, which rewrite a line that runs past its cue.
+        config = ai.read() if body.provider == "elevenlabs" or body.beat_lines is not None else None
+        draft = None
+        speed = 1.0
+        if body.beat_lines is not None:
+            job = db.get_job(body.draft_job_id) if body.draft_job_id else None
+            if (not job or job["kind"] != "intro_draft" or job["status"] != "done"
+                    or job["project_id"] != pid or not config or body.budget_s is None):
+                raise HTTPException(422, "Choose a completed narration draft for this project.")
+            draft = job["result"]
+            scene = next((s for s in doc["scenes"] if s["enabled"]), None)
+            primary = scene["layers"]["primary"] if scene else {}
+            segment = doc["segments"].get(primary.get("segment_id"), {})
+            if (not draft.get("beats") or not scene or draft["scene_id"] != scene["id"]
+                    or body.scene_id != scene["id"] or draft["segment_id"] != primary.get("segment_id")
+                    or draft["source_id"] != segment.get("source_id") or draft["in_s"] != segment.get("in_s")
+                    or draft["out_s"] != segment.get("out_s")):
+                raise HTTPException(409, "The opening clip changed. Draft again for the current footage.")
+            resolved = resolve(doc)["scenes"][0]
+            speed = next(layer["speed"] for layer in resolved["layers"] if layer["slot"] == "primary")
+            body.budget_s = min(body.budget_s, resolved["duration_s"])
+
 
         def work(ctx):
-            ctx.progress(10, "Generating narration" if body.provider == "elevenlabs" else "Speaking the line")
+            ctx.progress(10, {"elevenlabs": "Generating narration", "qwen": "Speaking with the local voice (first use loads "
+                              "the model)"}.get(body.provider, "Speaking the line"))
+            script = body.text
+            lines = None
             try:
-                take = takes.generate(settings, body.text, body.provider, body.voice_id, body.rate_pct, ctx.cancel,
-                                      model_id=body.model_id, config=config,
-                                      on_audio=lambda: ctx.progress(80, "Preparing audio and caption timings"))
+                if draft:
+                    take, lines = story.generate(settings, config, ctx, body, draft, speed, pid)
+                    script = " ".join(lines)
+                else:
+                    take = takes.generate(settings, body.text, body.provider, body.voice_id, body.rate_pct, ctx.cancel,
+                                          model_id=body.model_id, config=config,
+                                          on_audio=lambda: ctx.progress(80, "Preparing audio and caption timings"))
             except (takes.TakeError, engines.SpeechError, providers.ProviderError) as e:
                 raise JobError(str(e)) from e
-            return {"scene_id": body.scene_id, "take": take, "speed": body.speed}
+            if body.budget_s is not None:
+                duration = take["duration_s"]
+                over = round(max(0, duration - body.budget_s), 3)
+                event = {"event": "narration_fit", "job_id": ctx.job_id, "draft_job_id": body.draft_job_id,
+                         "project_id": pid, "scene_id": body.scene_id, "budget_s": body.budget_s,
+                         "duration_s": duration, "overrun_s": over, "status": "over_budget" if over else "fits",
+                         "take_id": take["id"], "text_sha256": take["text_sha256"], "words": take["words"],
+                         "timing": take["timing"]}
+                if over:
+                    event["rewrite_request"] = {
+                        "instructions": "Shorten the supplied spoken script to fit the target window. "
+                        "Preserve the visible action, the order of events and the closing payoff. "
+                        "Remove filler first. Add no new facts. Use the measured take to estimate a shorter "
+                        "word budget. Return a JSON object with a single string field named script.",
+                        "script": body.text, "measured_s": duration, "target_s": body.budget_s,
+                        "target_words": max(1, int(len(body.text.split()) * body.budget_s / duration)),
+                    }
+                ai_log.write(event, [v for k, v in (config or {}).items() if k.endswith("API_KEY")])
+                if over:
+                    raise JobError(f"The voice runs {over:.2f} seconds over its {body.budget_s:.2f}-second window. "
+                                   "Shorten the script and generate the voice again.")
+            return {"scene_id": body.scene_id, "take": take, "script": script, "beat_lines": lines}
         return {"job_id": jobs.submit("take", work, project_id=pid, pool="media")}
 
     @app.post("/api/projects/{pid}/takes/upload")

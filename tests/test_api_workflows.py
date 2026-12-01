@@ -69,6 +69,23 @@ def test_import_three_links_and_export(client, settings, monkeypatch, landscape_
     assert report["verify"]["ok"] and Path(report["path"]).is_file()
 
 
+@needs_ffmpeg
+def test_single_youtube_import_keeps_original_duration(client, monkeypatch, landscape):
+    def fetch(url, folder, cancel, progress):
+        folder.mkdir()
+        video = folder / "source.mp4"
+        shutil.copyfile(landscape, video)
+        return video, "Original clip"
+
+    monkeypatch.setattr(download, "fetch", fetch)
+    job, _ = wait(client, client.post("/api/urls/import", json={"youtube": "https://www.youtube.com/watch?v=abc"}))
+    doc = client.get(f"/api/projects/{job['result']['project_id']}").json()["project"]
+    segment = doc["segments"][doc["scenes"][0]["layers"]["primary"]["segment_id"]]
+    original = doc["sources"][segment["source_id"]]["fingerprint"]["duration_s"]
+    assert original > 15
+    assert (segment["in_s"], segment["out_s"], doc["output"]["max_duration_s"]) == (0, original, None)
+
+
 def test_direct_url_cannot_target_loopback(client):
     job, stages = wait(client, client.post("/api/urls/import", json={"gameplay": "http://127.0.0.1/video.mp4"}))
     assert job["status"] == "failed" and "public video URL" in job["error"]
@@ -105,7 +122,7 @@ def test_timeline_intro_uses_video_frames_and_title_without_generating_audio(cli
         if url.endswith("/v1/models"):
             return {"data": [{"id": "test-vision-model", "modalities": {"input": ["text", "image/jpeg"]}}]}
         requests.append(payload)
-        return {"choices": [{"message": {"content": "Wait until the colors change."}}]}
+        return {"choices": [{"message": {"content": json.dumps({"beats": [{"role": "hook", "frame": 1, "visible_cue": "Color bars", "line": "Wait until the colors change.", "emphasis": "colors"}]})}}]}
 
     monkeypatch.setattr(providers, "_json", fake_json)
     project = client.post("/api/projects", json={"paths": [str(landscape_silent)], "title": "Changing colors"}).json()["project"]
@@ -125,17 +142,46 @@ def test_timeline_intro_uses_video_frames_and_title_without_generating_audio(cli
     prompt = payload["messages"][1]["content"]
     assert "Project title: Changing colors" in prompt[0]["text"]
     assert "Source title: " in prompt[0]["text"] and "A quick reveal" in prompt[0]["text"]
-    # No word budget from the 3 s opening scene: the model decides; only the whole clip bounds the length.
-    assert "spoken words" not in prompt[0]["text"] and "at most" not in prompt[0]["text"]
-    clip = project["segments"][project["scenes"][0]["layers"]["primary"]["segment_id"]]
-    assert job["result"]["max_seconds"] == round(clip["out_s"] - clip["in_s"], 2)
-    assert f"{job['result']['max_seconds']:.1f} seconds long" in prompt[0]["text"]
-    system = payload["messages"][0]["content"]
-    assert system.startswith(providers.SHORTS_STYLE) and "Watch what happens" in system
+    assert job["result"]["budget_s"] == min(4, job["result"]["max_seconds"])
+    assert job["result"]["beats"][0]["source_time_s"] >= 0
+    assert "Total speaking window" in prompt[0]["text"]
     images = [part["image_url"]["url"] for part in prompt if part["type"] == "image_url"]
     assert len(images) == 6 and all(base64.b64decode(image.split(",", 1)[1]).startswith(b"\xff\xd8") for image in images)
     latest = client.get(url).json()["project"]
     assert latest["scenes"][0]["narration"] is None and latest["revision"] == revision
+
+
+@needs_ffmpeg
+def test_timeline_intro_story_mode_samples_more_frames_and_uses_story_prompt(client, monkeypatch, landscape_silent):
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-go-key")
+    monkeypatch.setenv("OPENCODE_GO_MODEL", "test-vision-model")
+    requests = []
+
+    def fake_json(provider, url, headers, payload=None):
+        assert provider == "OpenCode Go"
+        if url.endswith("/v1/models"):
+            return {"data": [{"id": "test-vision-model", "modalities": {"input": ["text", "image/jpeg"]}}]}
+        requests.append(payload)
+        return {"choices": [{"message": {"content": json.dumps({"beats": [{"role": "hook", "frame": 1, "visible_cue": "Pole", "line": "Watch the pole.", "emphasis": "pole"}, {"role": "close", "frame": 3, "visible_cue": "Bar", "line": "He clears it.", "emphasis": "clears"}]})}}]}
+
+    monkeypatch.setattr(providers, "_json", fake_json)
+    project = client.post("/api/projects", json={"paths": [str(landscape_silent)], "title": "Never Underestimate a Mascot"}).json()["project"]
+    url = f"/api/projects/{project['id']}"
+    job, stages = wait(client, client.post(url + "/intro-draft", json={
+        "revision": project["revision"],
+        "notes": "Mascot surprises crowd with a pro pole vault",
+        "style": "story",
+    }))
+    assert job["status"] == "done", job
+    assert job["result"]["style"] == "story"
+    assert "Drafting the story with OpenCode Go" in stages
+    payload, = requests
+    system = payload["messages"][0]["content"]
+    assert "closing line" in system
+    prompt = payload["messages"][1]["content"]
+    assert "Mode: story" in prompt[0]["text"]
+    images = [part["image_url"]["url"] for part in prompt if part["type"] == "image_url"]
+    assert 4 <= len(images) <= 10 and all(base64.b64decode(image.split(",", 1)[1]).startswith(b"\xff\xd8") for image in images)
 
 
 @pytest.mark.parametrize(("route", "credential", "status", "body", "message"), [
@@ -219,6 +265,13 @@ def test_provider_secrets_drafts_and_timed_voice(client, settings, monkeypatch, 
     take = scene["narration"]["take"] = job["result"]["take"]
     assert take["timing"] == "native" and len(take["words"]) == 2
     assert client.post("/api/resolve", json={"project": doc}).json()["scenes"][0]["narration"]["state"] == "ready"
+    failed, _ = wait(client, client.post(f"/api/projects/{doc['id']}/takes", json={
+        **doc["voice"], "text": scene["narration"]["text"], "scene_id": scene["id"], "budget_s": 0.01,
+    }))
+    assert failed["status"] == "failed"
+    records = [json.loads(line) for line in (settings.logs_dir / "opencode-api.jsonl").read_text().splitlines()]
+    fit = next(row for row in records if row.get("event") == "narration_fit")
+    assert fit["status"] == "over_budget" and fit["rewrite_request"]["target_s"] == 0.01
     doc["voice"]["model_id"] = "new-model"
     assert client.post("/api/resolve", json={"project": doc}).json()["scenes"][0]["narration"]["state"] == "stale"
 
@@ -311,3 +364,93 @@ def test_upload_details_text_from_a_chatty_model_is_parsed():
     assert _json_object('Here you go: {"a": {"b": 1}} hope it helps {"x": 2}') == {"a": {"b": 1}}
     with pytest.raises(JobError):
         _json_object("no json here")
+
+
+@pytest.mark.parametrize("patch", [
+    {"frame": 2}, {"frame": 0}, {"role": "story"}, {"emphasis": "absent"},
+])
+def test_narration_plan_rejects_unusable_beats(patch):
+    from shorts_studio.jobs import JobError
+    from shorts_studio.narration_plan import parse
+
+    beat = {"role": "hook", "frame": 1, "visible_cue": "Gate", "line": "Watch the gate.", "emphasis": "gate"}
+    with pytest.raises(JobError):
+        parse(json.dumps({"beats": [{**beat, **patch}]}), "hook", [0.1])
+
+
+@needs_ffmpeg
+def test_story_voice_fits_and_aligns_each_line(client, settings, monkeypatch, landscape_silent, tmp_path):
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-key")
+    monkeypatch.setenv("OPENCODE_GO_MODEL", "story-model")
+    monkeypatch.setattr(providers, "go_image_format", lambda config: "image/jpeg")
+    beats = [{"frame": 1, "role": "hook", "visible_cue": "Gate", "line": "Watch the gate swing.", "emphasis": "gate"},
+             {"frame": 3, "role": "close", "visible_cue": "Open gate", "line": "Open.", "emphasis": ""}]
+    def chat(config, instructions, content, session):
+        return json.dumps({"beats": beats} if isinstance(content, list) else {"line": "Watch."})
+    monkeypatch.setattr(providers, "go_chat", chat)
+    short = tmp_path / "short.wav"
+    long = tmp_path / "long.wav"
+    for path, duration in [(short, 0.2), (long, 5)]:
+        run(["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}", str(path)], label="test voice")
+    calls = []
+    def speech(config, text, voice, model, rate, work, *, previous_text, next_text):
+        if text == "Open.":
+            assert previous_text == "Watch." and not next_text
+        else:
+            assert not previous_text and next_text == "Open."
+        calls.append(text)
+        return (long if text == beats[0]["line"] else short), [], voice
+    monkeypatch.setattr(providers, "speech", speech)
+    doc = client.post("/api/projects", json={"paths": [str(landscape_silent)]}).json()["project"]
+    url = f"/api/projects/{doc['id']}"
+    job, _ = wait(client, client.post(url + "/intro-draft", json={"revision": doc["revision"], "style": "story"}))
+    draft = job["result"]
+    job, _ = wait(client, client.post(url + "/takes", json={
+        "draft_job_id": draft["draft_job_id"], "scene_id": draft["scene_id"], "budget_s": draft["budget_s"],
+        "beat_lines": [b["line"] for b in beats], "text": draft["script"], "provider": "elevenlabs",
+        "voice_id": "speaker", "model_id": "voice-model",
+    }))
+    assert job["status"] == "done", job
+    result = job["result"]
+    assert calls == [beats[0]["line"], "Watch.", "Open."]
+    assert result["script"] == "Watch. Open."
+    cue = draft["beats"][1]["source_time_s"] - draft["in_s"]
+    take = result["take"]
+    assert take["words"][1][1] >= cue
+    assert take["duration_s"] == pytest.approx(cue + 0.2, abs=0.002)
+    import wave
+    with wave.open(str(settings.resolve_media_path(take["audio_path"]))) as recording:
+        recording.setpos(round(0.2 * recording.getframerate()))
+        silence = recording.readframes(round((cue - 0.2) * recording.getframerate()))
+        assert silence and not any(silence)
+    scene = doc["scenes"][0]
+    doc["output"]["fps"] = 120
+    scene["duration"] = {"driver": "fixed", "fixed_s": 3, "tail_pad_s": 0}
+    scene["narration"] = {"text": result["script"], "voice": {"provider": "elevenlabs", "voice_id": "speaker",
+                          "model_id": "voice-model", "rate_pct": 0}, "offset_s": 0, "take": take}
+    scene["audio"]["narration"]["enabled"] = True
+    scene["captions"]["mode"] = "narration_words"
+    doc["captions"]["enabled"] = True
+    doc["captions"]["style"]["preset"] = "pop"
+    doc["compliance"]["rights"].update(confirmed=True, confirmed_at="2026-11-26T00:00:00Z")
+    timeline = client.post("/api/resolve", json={"project": doc}).json()
+    captions = [overlay for overlay in timeline["scenes"][0]["overlays"] if overlay["kind"] == "caption"]
+    assert len({overlay["raster"] for overlay in captions}) >= 4
+    saved = client.put(url, json={"base_revision": doc["revision"], "project": doc})
+    assert saved.status_code == 200, saved.text
+    rendered, _ = wait(client, client.post(url + "/render", json={"revision": saved.json()["revision"]}))
+    assert rendered["status"] == "done", rendered
+    verify = rendered["result"]["verify"]
+    assert verify["ok"] and verify["summary"]["frames"] == 360 and verify["summary"]["fps"] == 120
+
+
+def test_story_can_use_all_ten_sampled_frames():
+    from shorts_studio.api_creative import TakeBody
+    from shorts_studio.narration_plan import parse
+
+    beats = [{"role": "hook" if i == 1 else "close" if i == 10 else "story",
+              "frame": i, "visible_cue": f"Marker {i}", "line": f"Look at {i}.", "emphasis": ""}
+             for i in range(1, 11)]
+    parsed, script = parse(json.dumps({"beats": beats}), "story", list(range(10)))
+    request = TakeBody(scene_id="opening", text=script, provider="elevenlabs", beat_lines=[b["line"] for b in parsed])
+    assert len(request.beat_lines) == 10

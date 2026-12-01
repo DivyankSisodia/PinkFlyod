@@ -708,13 +708,24 @@ export function splitScene(doc: Project, sceneId: string, t: number): string | n
   return newId_
 }
 
+export function introExceedsCap(doc: Project, scene: Scene): boolean {
+  const cap = doc.output.max_duration_s
+  if (cap === null || !scene.enabled || !scene.narration) return false
+  const introFrames = sceneFrames(doc, { ...scene, duration: { driver: "narration", fixed_s: null, tail_pad_s: 0.15 } })
+  const mainFrames = scene.duration.driver === "narration"
+    ? sceneFrames(doc, { ...scene, duration: { driver: "primary", fixed_s: null, tail_pad_s: 0 } })
+    : sceneFrames(doc, scene)
+  const total = Math.round(totalSeconds(doc) * doc.output.fps) + introFrames + mainFrames - sceneFrames(doc, scene)
+  return total > cap * doc.output.fps
+}
+
 /** Move a scene's voiceover onto a new muted intro scene using a random slice of the same video, lasting until
  *  the voiceover finishes, then play the original video scene with its own audio. Returns the intro scene id. */
 export function splitVoiceoverToIntroClip(doc: Project, sceneId: string, rand: () => number = Math.random): string | null {
   const i = doc.scenes.findIndex((s) => s.id === sceneId)
   if (i < 0) return null
   const scene = doc.scenes[i]
-  if (!scene.narration) return null
+  if (!scene.narration || introExceedsCap(doc, scene)) return null
   const p = primarySegment(doc, scene)
   if (!p) return null
   const src = doc.sources[p.seg.source_id]
@@ -776,9 +787,6 @@ export function splitVoiceoverToIntroClip(doc: Project, sceneId: string, rand: (
   }
 
   doc.scenes.splice(i, 0, intro)
-  if (doc.output.max_duration_s !== null && totalSeconds(doc) > doc.output.max_duration_s) {
-    doc.output.max_duration_s = null
-  }
   return intro.id
 }
 

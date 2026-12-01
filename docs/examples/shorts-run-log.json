@@ -1,0 +1,301 @@
+{
+  "fixture": "Offline integration test with generated footage, tones and mocked provider replies.",
+  "events": [
+    {
+      "ts": "2026-12-01T11:10:35.004Z",
+      "event": "narration_plan",
+      "version": 1,
+      "job_id": "job_01M8RMS7HKKAM197DNNJ2AT8RV",
+      "project_id": "prj_01M8RMS7HERAK27WV29M2YBVAX",
+      "revision": 1,
+      "scene_id": "scn_01M8RMS7HE3TSH5ZJTNSTEV902",
+      "mode": "story",
+      "budget_s": 8.0,
+      "model": "story-model",
+      "sampled_source_seconds": [
+        0.2,
+        1.0,
+        1.8,
+        2.6,
+        3.4,
+        4.2,
+        5.0,
+        5.8,
+        6.6,
+        7.4
+      ],
+      "status": "ready",
+      "beats": [
+        {
+          "role": "hook",
+          "frame": 1,
+          "visible_cue": "Gate",
+          "line": "Watch the gate swing.",
+          "emphasis": "gate",
+          "source_time_s": 0.2
+        },
+        {
+          "role": "close",
+          "frame": 3,
+          "visible_cue": "Open gate",
+          "line": "Open.",
+          "emphasis": "",
+          "source_time_s": 1.8
+        }
+      ],
+      "script": "Watch the gate swing. Open."
+    },
+    {
+      "ts": "2026-12-01T11:10:35.338Z",
+      "event": "beat_fit",
+      "project_id": "prj_01M8RMS7HERAK27WV29M2YBVAX",
+      "job_id": "job_01M8RMS85PSAQB4M3MAN4859P1",
+      "draft_job_id": "job_01M8RMS7HKKAM197DNNJ2AT8RV",
+      "index": 0,
+      "role": "hook",
+      "attempt": 1,
+      "start_s": 0.0,
+      "end_s": 1.8,
+      "duration_s": 5.0,
+      "script": "Watch the gate swing.",
+      "status": "over_budget"
+    },
+    {
+      "ts": "2026-12-01T11:10:35.429Z",
+      "event": "beat_fit",
+      "project_id": "prj_01M8RMS7HERAK27WV29M2YBVAX",
+      "job_id": "job_01M8RMS85PSAQB4M3MAN4859P1",
+      "draft_job_id": "job_01M8RMS7HKKAM197DNNJ2AT8RV",
+      "index": 0,
+      "role": "hook",
+      "attempt": 2,
+      "start_s": 0.0,
+      "end_s": 1.8,
+      "duration_s": 0.2,
+      "script": "Watch.",
+      "status": "fits"
+    },
+    {
+      "ts": "2026-12-01T11:10:35.518Z",
+      "event": "beat_fit",
+      "project_id": "prj_01M8RMS7HERAK27WV29M2YBVAX",
+      "job_id": "job_01M8RMS85PSAQB4M3MAN4859P1",
+      "draft_job_id": "job_01M8RMS7HKKAM197DNNJ2AT8RV",
+      "index": 1,
+      "role": "close",
+      "attempt": 1,
+      "start_s": 1.8,
+      "end_s": 8.0,
+      "duration_s": 0.2,
+      "script": "Open.",
+      "status": "fits"
+    },
+    {
+      "ts": "2026-12-01T11:10:35.549Z",
+      "event": "narration_fit",
+      "job_id": "job_01M8RMS85PSAQB4M3MAN4859P1",
+      "draft_job_id": "job_01M8RMS7HKKAM197DNNJ2AT8RV",
+      "project_id": "prj_01M8RMS7HERAK27WV29M2YBVAX",
+      "scene_id": "scn_01M8RMS7HE3TSH5ZJTNSTEV902",
+      "budget_s": 8.0,
+      "duration_s": 2.0,
+      "overrun_s": 0,
+      "status": "fits",
+      "take_id": "tk_797147836671a75152d52fe8759394b7",
+      "text_sha256": "e1719a220e85355360d5cc9ac40c452e0bf1996cffc0b62ce8accde5ba74b30a",
+      "words": [
+        [
+          "Watch.",
+          0.05,
+          0.15
+        ],
+        [
+          "Open.",
+          1.85,
+          1.95
+        ]
+      ],
+      "timing": "estimated"
+    },
+    {
+      "ts": "2026-12-01T11:10:37.790Z",
+      "event": "render_verification",
+      "job_id": "job_01M8RMS8K2WT4WCNMS33DARDNK",
+      "project_id": "prj_01M8RMS7HERAK27WV29M2YBVAX",
+      "revision": 2,
+      "fps": 120,
+      "frames": 360,
+      "duration_s": 3.0,
+      "caption_schedule": [
+        {
+          "scene_id": "scn_01M8RMS7HE3TSH5ZJTNSTEV902",
+          "scene_start_s": 0.0,
+          "cues": [
+            {
+              "kind": "caption",
+              "raster": "ra2fabde9b5d511c97ce79b1bb129a69",
+              "start_s": 0.05,
+              "end_s": 0.115
+            },
+            {
+              "kind": "caption",
+              "raster": "r67a762d426d8f42f76b8204ea74765a",
+              "start_s": 0.115,
+              "end_s": 0.4
+            },
+            {
+              "kind": "caption",
+              "raster": "r6913d80f20270fda75aae34a27179e5",
+              "start_s": 1.85,
+              "end_s": 1.915
+            },
+            {
+              "kind": "caption",
+              "raster": "r9ff4b8c6540ab62c0e5ca09e4e5869b",
+              "start_s": 1.915,
+              "end_s": 2.35
+            }
+          ]
+        }
+      ],
+      "verification": {
+        "ok": true,
+        "checks": [
+          {
+            "name": "container",
+            "ok": true,
+            "expected": "mp4",
+            "actual": "mov,mp4,m4a,3gp,3g2,mj2",
+            "severity": "error"
+          },
+          {
+            "name": "video streams",
+            "ok": true,
+            "expected": 1,
+            "actual": 1,
+            "severity": "error"
+          },
+          {
+            "name": "video codec",
+            "ok": true,
+            "expected": "h264",
+            "actual": "h264",
+            "severity": "error"
+          },
+          {
+            "name": "width",
+            "ok": true,
+            "expected": 1080,
+            "actual": 1080,
+            "severity": "error"
+          },
+          {
+            "name": "height",
+            "ok": true,
+            "expected": 1920,
+            "actual": 1920,
+            "severity": "error"
+          },
+          {
+            "name": "pixel format",
+            "ok": true,
+            "expected": "yuv420p",
+            "actual": "yuv420p",
+            "severity": "error"
+          },
+          {
+            "name": "square pixels",
+            "ok": true,
+            "expected": "1:1",
+            "actual": "1:1",
+            "severity": "error"
+          },
+          {
+            "name": "frame rate",
+            "ok": true,
+            "expected": 120,
+            "actual": 120.0,
+            "severity": "error"
+          },
+          {
+            "name": "frame count",
+            "ok": true,
+            "expected": 360,
+            "actual": 360,
+            "severity": "error"
+          },
+          {
+            "name": "video duration",
+            "ok": true,
+            "expected": 3.0,
+            "actual": 3.0,
+            "severity": "error"
+          },
+          {
+            "name": "audio streams",
+            "ok": true,
+            "expected": 1,
+            "actual": 1,
+            "severity": "error"
+          },
+          {
+            "name": "audio codec",
+            "ok": true,
+            "expected": "aac",
+            "actual": "aac",
+            "severity": "error"
+          },
+          {
+            "name": "audio sample rate",
+            "ok": true,
+            "expected": 48000,
+            "actual": 48000,
+            "severity": "error"
+          },
+          {
+            "name": "audio channels",
+            "ok": true,
+            "expected": 2,
+            "actual": 2,
+            "severity": "error"
+          },
+          {
+            "name": "loudness",
+            "ok": true,
+            "expected": "-14 \u00b11.0 LUFS",
+            "actual": -14.0,
+            "severity": "error"
+          },
+          {
+            "name": "fast start",
+            "ok": true,
+            "expected": true,
+            "actual": true,
+            "severity": "error"
+          }
+        ],
+        "failed": [],
+        "summary": {
+          "size_bytes": 136477,
+          "duration_s": 3.0,
+          "width": 1080,
+          "height": 1920,
+          "fps": 120.0,
+          "frames": 360,
+          "video_codec": "h264",
+          "pix_fmt": "yuv420p",
+          "video_duration_s": 3.0,
+          "audio_streams": 1,
+          "audio_codec": "aac",
+          "audio_sample_rate": 48000,
+          "audio_channels": 2,
+          "loudness": {
+            "integrated_lufs": -14.0,
+            "lra_lu": 20.0,
+            "true_peak_dbfs": -7.5
+          }
+        }
+      }
+    }
+  ]
+}

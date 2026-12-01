@@ -238,7 +238,7 @@ input: ("files" | "url" | "topic" | "script" | "reddit_post" | "blank")
 export interface Output {
 width: number
 height: number
-fps: (24 | 25 | 30 | 50 | 60)
+fps: (24 | 25 | 30 | 50 | 60 | 120)
 video: {
 codec: "h264"
 encoder: ("libx264" | "h264_nvenc" | "h264_qsv" | "h264_amf" | "h264_videotoolbox")
@@ -307,7 +307,7 @@ dismissed_at: (null | Timestamp)
  * via the `definition` "voice".
  */
 export interface Voice {
-provider: ("edge" | "system" | "elevenlabs" | "openai_compatible" | "none")
+provider: ("edge" | "system" | "elevenlabs" | "qwen" | "openai_compatible" | "none")
 model_id?: string
 voice_id: string
 rate_pct: number
@@ -726,7 +726,7 @@ export interface CaptionSettings {
 enabled: boolean
 default_mode: ("narration_words" | "source_transcript" | "off")
 style: {
-preset: ("bold" | "boxed" | "clean" | "karaoke" | "minimal")
+preset: ("bold" | "boxed" | "clean" | "karaoke" | "minimal" | "pop")
 text: TextStyle
 active_color: (null | Color)
 emphasis_color: (null | Color)

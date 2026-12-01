@@ -1,0 +1,25 @@
+{
+  "beats": [
+    {
+      "role": "hook",
+      "frame": 1,
+      "visible_cue": "A dog holds the end of a rope beside a gate.",
+      "line": "Watch where the dog takes that rope.",
+      "emphasis": "rope"
+    },
+    {
+      "role": "story",
+      "frame": 4,
+      "visible_cue": "The rope pulls the latch upward.",
+      "line": "One tug lifts the latch.",
+      "emphasis": "tug"
+    },
+    {
+      "role": "close",
+      "frame": 7,
+      "visible_cue": "The gate swings open and the dog walks through.",
+      "line": "And just like that, the gate is open.",
+      "emphasis": "open"
+    }
+  ]
+}

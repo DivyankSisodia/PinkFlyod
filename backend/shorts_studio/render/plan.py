@@ -23,7 +23,7 @@ from pathlib import Path
 
 from ..timeline import envelope as env
 
-PLAN_VERSION = 2          # bump when filters change, so cached segments are rebuilt
+PLAN_VERSION = 3          # bump when filters change, so cached segments are rebuilt
 INTERMEDIATE = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "15", "-pix_fmt", "yuv420p"]
 SAFETY_PAD_FRAMES = 3
 GRAPH = "{GRAPH}"         # replaced by the engine with the path of the written filter graph
@@ -174,12 +174,12 @@ def _layer_chains(layer: dict, k: int, scene: dict, fps: int, inputs: _Inputs, p
     return chains, lab
 
 
-def _playlist_text(items: list[tuple[str, float]]) -> str:
+def _playlist_text(items: list[tuple[str, float]], fps: int) -> str:
     lines = ["ffconcat version 1.0"]
     for path, d in items:
-        lines += [f"file '{_esc(path)}'", f"duration {_num(d)}"]
+        lines += [f"file '{_esc(path)}'", f"option framerate {fps}", f"duration {_num(d)}"]
     if items:
-        lines.append(f"file '{_esc(items[-1][0])}'")
+        lines.extend([f"file '{_esc(items[-1][0])}'", f"option framerate {fps}"])
     return "\n".join(lines) + "\n"
 
 
@@ -248,7 +248,7 @@ def scene_graph(scene: dict, timeline: dict, paths: dict[str, Path], raster_path
         items = caption_track(caps, dur, raster_path, timeline["blank_raster"])
         key = hashlib.sha256(json.dumps(items).encode()).hexdigest()[:16]
         pl = playlist_path(key)
-        playlists[str(pl)] = _playlist_text(items)
+        playlists[str(pl)] = _playlist_text(items, fps)
         i = inputs.add("-f", "concat", "-safe", "0", "-i", str(pl))
         chains.append(f"[{i}:v]fps={fps},format=rgba[cap]")
         chains.append(f"[{base}][cap]overlay=0:0:eof_action=repeat:format=yuv420[ocap]")

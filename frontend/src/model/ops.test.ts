@@ -324,8 +324,12 @@ describe("voiceover intro clip", () => {
       ops.setNarrationText(d, "scn_01JDXQUICKMAIN", "Wait until you see what happens next.")
       ops.attachTake(d, "scn_01JDXQUICKMAIN", take(5.5))
     })
+    expect(produce(base, d => {
+      expect(ops.splitVoiceoverToIntroClip(d, "scn_01JDXQUICKMAIN")).toBeNull()
+    })).toBe(base)
     let introId: string | null = null
     const after = produce(base, (d) => {
+      d.output.max_duration_s = 30
       introId = ops.splitVoiceoverToIntroClip(d, "scn_01JDXQUICKMAIN", () => 0.4)
     })
     expectValid(after)
@@ -342,8 +346,7 @@ describe("voiceover intro clip", () => {
     expect(main.narration).toBeNull()
     expect(main.audio.narration.enabled).toBe(false)
     expect(main.audio.primary.enabled).toBe(true)
-    // Total exceeds 15 s Quick Short cap, so the cap is lifted cleanly.
-    expect(after.output.max_duration_s).toBeNull()
+    expect(after.output.max_duration_s).toBe(30)
 
     // Shuffling picks a new slice from the same video source.
     const beforeIn = after.segments[intro.layers.primary.segment_id!].in_s

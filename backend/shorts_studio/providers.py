@@ -350,13 +350,18 @@ def _words(alignment: dict | None) -> list[Word]:
             for match in re.finditer(r"\S+", "".join(characters))]
 
 
-def speech(config: dict, text: str, voice: str, model: str, rate_pct: int, work: Path) -> tuple[Path, list[Word], str]:
+def speech(config: dict, text: str, voice: str, model: str, rate_pct: int, work: Path, *,
+           previous_text: str = "", next_text: str = "") -> tuple[Path, list[Word], str]:
     key = config["ELEVENLABS_API_KEY"]
     if not key:
         raise ProviderError("Save an ElevenLabs API key in AI settings before generating voiceover.")
     if not MODEL_ID.fullmatch(voice) or not MODEL_ID.fullmatch(model):
         raise ProviderError("Choose an ElevenLabs speaker and voice model in AI settings.")
     payload: dict = {"text": text, "model_id": model}
+    if previous_text:
+        payload["previous_text"] = previous_text
+    if next_text:
+        payload["next_text"] = next_text
     if rate_pct:
         payload["voice_settings"] = {"speed": 1 + rate_pct / 100}
     response = _json("ElevenLabs", f"{ELEVEN}/v1/text-to-speech/{voice}/with-timestamps?output_format=mp3_44100_128",

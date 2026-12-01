@@ -81,6 +81,7 @@ export function Inspector({ onTrim, onPickGameplay }: { onTrim: (t: TrimTarget) 
             <button
               className="primary"
               data-testid="clip-split-voiceover-intro"
+              disabled={ops.introExceedsCap(doc, scene)}
               onClick={() => {
                 let introId: string | null = null
                 apply((d) => { introId = ops.splitVoiceoverToIntroClip(d, scene.id) })
@@ -92,6 +93,7 @@ export function Inspector({ onTrim, onPickGameplay }: { onTrim: (t: TrimTarget) 
             >
               Play voiceover over random clip first
             </button>
+            {ops.introExceedsCap(doc, scene) && <p className="hint">Adding this intro would exceed the project duration limit.</p>}
           </div>
         )}
         {tab === "clip" && <SceneSection scene={scene} onTrim={onTrim} onPickGameplay={onPickGameplay} />}

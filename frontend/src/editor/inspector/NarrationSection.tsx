@@ -31,7 +31,7 @@ export function NarrationSection({ scene }: { scene: Scene }) {
   const n = scene.narration
   const state = takeState(scene.id)
   const voice = effectiveVoice(doc, scene.id)
-  const provider = voice.provider === "edge" || voice.provider === "system" || voice.provider === "elevenlabs"
+  const provider = voice.provider === "edge" || voice.provider === "system" || voice.provider === "elevenlabs" || voice.provider === "qwen"
     ? voice.provider : null
 
   useEffect(() => {
@@ -59,7 +59,8 @@ export function NarrationSection({ scene }: { scene: Scene }) {
     if (next !== "elevenlabs") {
       apply((d) => ops.setSceneVoice(d, scene.id, {
         provider: next,
-        voice_id: next === "edge" ? (d.audience.country === "CA" ? "en-CA-LiamNeural" : "en-US-AndrewNeural") : "",
+        voice_id: next === "edge" ? (d.audience.country === "CA" ? "en-CA-LiamNeural" : "en-US-AndrewNeural") : next === "qwen" ? "ryan" : "",
+        ...(next === "qwen" ? { rate_pct: Math.max(-30, Math.min(50, voice.rate_pct)) } : {}),
       }))
       return
     }
@@ -141,8 +142,8 @@ export function NarrationSection({ scene }: { scene: Scene }) {
           </div>
           <button
             className="primary"
-            disabled={busy}
             data-testid="split-voiceover-intro"
+              disabled={busy || ops.introExceedsCap(doc, scene)}
             onClick={() => {
               let introId: string | null = null
               apply((d) => { introId = ops.splitVoiceoverToIntroClip(d, scene.id) })
@@ -154,6 +155,7 @@ export function NarrationSection({ scene }: { scene: Scene }) {
           >
             Play voiceover over random clip first
           </button>
+            {ops.introExceedsCap(doc, scene) && <p className="hint">Adding this intro would exceed the project duration limit.</p>}
         </div>
       )}
       {isVideoScene && scene.duration.driver === "narration" && (
@@ -176,7 +178,7 @@ export function NarrationSection({ scene }: { scene: Scene }) {
       <div className="row wrap">
         <button className={state === "stale" || state === "missing" ? "primary" : ""} disabled={busy || !n.text.trim()}
           onClick={() => void generateTake(scene.id)} data-testid="generate-take"
-          title={`${voice.provider === "elevenlabs" ? "ElevenLabs" : voice.provider === "edge" ? "Edge voice (online)" : voice.provider === "system" ? "System voice (offline)" : "No voice chosen"}: ${voice.voice_id || "default"}`}>
+          title={`${voice.provider === "elevenlabs" ? "ElevenLabs" : voice.provider === "edge" ? "Edge voice (online)" : voice.provider === "system" ? "System voice (offline)" : voice.provider === "qwen" ? "Local voice (free)" : "No voice chosen"}: ${voice.voice_id || "default"}`}>
           {state === "ready" || state === "stale" ? "Regenerate" : "Generate"} voice</button>
         {!recording ? (
           <button onClick={() => void startRecording()} disabled={busy || !n.text.trim()} data-testid="record-take">● Record</button>
@@ -219,6 +221,7 @@ export function NarrationSection({ scene }: { scene: Scene }) {
             <option value="project">Project default ({doc.voice.provider === "none" ? "not set" : doc.voice.provider})</option>
             <option value="edge">Edge voices (free, online)</option>
             <option value="system">This computer's voice (offline)</option>
+            <option value="qwen">Local voice (free, Qwen3-TTS)</option>
             <option value="elevenlabs">ElevenLabs</option>
           </select>
         </label>

@@ -264,6 +264,7 @@ export function Home({ draftId }: { draftId?: string }) {
                   <select value={voice} onChange={(e) => setVoice(e.target.value as VoiceProvider)} data-testid="scratch-voice">
                     <option value="edge">Edge voice (free, online)</option>
                     <option value="system">This computer's voice (offline)</option>
+                    <option value="qwen">Local voice (free, Qwen3-TTS)</option>
                     <option value="elevenlabs">ElevenLabs</option>
                   </select>
                 </label>

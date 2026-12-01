@@ -91,7 +91,7 @@
       "properties": {
         "width": { "type": "integer", "minimum": 144, "maximum": 4096 },
         "height": { "type": "integer", "minimum": 256, "maximum": 4096 },
-        "fps": { "enum": [24, 25, 30, 50, 60] },
+        "fps": { "enum": [24, 25, 30, 50, 60, 120] },
         "video": {
           "type": "object",
           "additionalProperties": false,
@@ -252,7 +252,7 @@
       "additionalProperties": false,
       "required": ["provider", "voice_id", "rate_pct"],
       "properties": {
-        "provider": { "enum": ["edge", "system", "elevenlabs", "openai_compatible", "none"] },
+        "provider": { "enum": ["edge", "system", "elevenlabs", "qwen", "openai_compatible", "none"] },
         "model_id": { "type": "string", "maxLength": 100 },
         "voice_id": { "type": "string", "maxLength": 100 },
         "rate_pct": { "type": "integer", "minimum": -50, "maximum": 100 }
@@ -830,7 +830,7 @@
           "additionalProperties": false,
           "required": ["preset", "text", "active_color", "emphasis_color", "max_words", "max_chars"],
           "properties": {
-            "preset": { "enum": ["bold", "boxed", "clean", "karaoke", "minimal"] },
+            "preset": { "enum": ["bold", "boxed", "clean", "karaoke", "minimal", "pop"] },
             "text": { "$ref": "#/$defs/textStyle" },
             "active_color": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/color" }] },
             "emphasis_color": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/color" }] },

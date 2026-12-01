@@ -552,13 +552,20 @@ def _captions(c: _Ctx, scene: dict, words: list[Word], dur: float, hide_until: f
     for chunk in caption_chunks(spoken, style["max_words"], style["max_chars"], total=dur):
         ws = [w.text for w in chunk.words]
         flags = [_emph(w, emph) for w in ws]
-        states = range(len(ws)) if style["active_color"] else [None]
+        states = range(len(ws)) if style["active_color"] or style["preset"] == "pop" else [None]
         for k in states:
             start = chunk.start if k in (0, None) else chunk.words[k].start
             end = chunk.end if k is None or k + 1 >= len(ws) else chunk.words[k + 1].start
             start, end = max(0.0, start), min(dur, end)
             if end - start < 0.01:
                 continue
+            if style["preset"] == "pop" and end - start >= 2 / c.fps:
+                attack_end = min(start + 0.065, end - 1 / c.fps)
+                small = {**style["text"], "font_size_px": round(style["text"]["font_size_px"] * 0.9)}
+                attack = c.raster({**base, "style": small, "words": ws, "active": k, "emphasis": flags})
+                out.append({"kind": "caption", "raster": attack, "start_s": round(start, 4),
+                            "end_s": round(attack_end, 4)})
+                start = attack_end
             rid = c.raster({**base, "words": ws, "active": k, "emphasis": flags})
             out.append({"kind": "caption", "raster": rid, "start_s": round(start, 4), "end_s": round(end, 4)})
     return out

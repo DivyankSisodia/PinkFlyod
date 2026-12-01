@@ -6,7 +6,7 @@ import * as ops from "../model/ops"
 import type { Project, Take, VoiceOption } from "../model/types"
 import { useEditor } from "./editor"
 
-const voiceCache: Partial<Record<"edge" | "system", Promise<{ online: boolean; voices: VoiceOption[] }>>> = {}
+const voiceCache: Partial<Record<"edge" | "system" | "qwen", Promise<{ online: boolean; voices: VoiceOption[] }>>> = {}
 
 export function loadVoices(provider: VoiceProvider) {
   if (provider === "elevenlabs") return api.voices(provider)
@@ -53,7 +53,7 @@ export async function generateTake(sceneId: string): Promise<void> {
     return current.projectId === s.projectId && current.doc?.scenes.some((entry) => entry.id === sceneId)
   }
   const voice = effectiveVoice(doc, sceneId)
-  if (voice.provider !== "edge" && voice.provider !== "system" && voice.provider !== "elevenlabs") {
+  if (voice.provider !== "edge" && voice.provider !== "system" && voice.provider !== "elevenlabs" && voice.provider !== "qwen") {
     s.setTakeJob(sceneId, { pct: 0, stage: "", error: "Choose a narration provider first." })
     return
   }
