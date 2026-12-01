@@ -18,7 +18,7 @@ export function ProjectSection() {
   const [voiceError, setVoiceError] = useState("")
   const [models, setModels] = useState<ProviderOption[]>([])
   const [switchingVoice, setSwitchingVoice] = useState(false)
-  const provider = doc.voice.provider === "edge" || doc.voice.provider === "system" || doc.voice.provider === "elevenlabs"
+  const provider = doc.voice.provider === "edge" || doc.voice.provider === "system" || doc.voice.provider === "elevenlabs" || doc.voice.provider === "qwen"
     ? doc.voice.provider : null
   const narrated = doc.scenes.filter((s) => s.narration)
   const needing = narrated.filter((s) => ["missing", "stale"].includes(takeState(s.id))).length
@@ -45,7 +45,8 @@ export function ProjectSection() {
     setVoiceError("")
     if (next !== "elevenlabs") {
       apply((d) => ops.setVoice(d, { provider: next,
-        voice_id: next === "edge" ? (d.audience.country === "CA" ? "en-CA-LiamNeural" : "en-US-AndrewNeural") : "" }))
+        voice_id: next === "edge" ? (d.audience.country === "CA" ? "en-CA-LiamNeural" : "en-US-AndrewNeural") : next === "qwen" ? "ryan" : "",
+        ...(next === "qwen" ? { rate_pct: Math.max(-30, Math.min(50, d.voice.rate_pct)) } : {}) }))
       return
     }
     setSwitchingVoice(true)
@@ -142,6 +143,7 @@ export function ProjectSection() {
             {!provider && <option value="" disabled>Choose a provider</option>}
             <option value="edge">Edge voices (free, online)</option>
             <option value="system">This computer's voice (offline)</option>
+            <option value="qwen">Local voice (free, Qwen3-TTS)</option>
             <option value="elevenlabs">ElevenLabs</option>
           </select>
         </label>
