@@ -40,7 +40,7 @@ def draft(settings: Settings, config: dict, doc: dict, notes: str, ctx: JobConte
     speed = layer["speed"]
     max_seconds = min(max_seconds, opening_seconds, (end - start) / speed)
     visible_end = min(end, start + max_seconds * speed)
-    count = min(narration_plan.MAX_BEATS, max(4, math.ceil((end - start) * 1.5))) if is_story else min(6, max(1, math.ceil((end - start) * 2)))
+    count = min(narration_plan.MAX_FRAMES, max(4, math.ceil((end - start) * 1.5))) if is_story else min(6, max(1, math.ceil((end - start) * 2)))
     timestamps = [round(start + (visible_end - start) * (i + 0.25) / count, 3) for i in range(count)]
     market = {"US": "United States", "CA": "Canada", "BOTH": "United States and Canada"}[doc["audience"]["country"]]
     budget = max_seconds if is_story else min(4.0, max_seconds)

@@ -298,6 +298,12 @@ describe("opening voice", () => {
     expect(ops.sceneFrames(after, after.scenes[0])).toBe(Math.floor(5.45 * 30 + 0.5))
     expect(after.scenes[0].narration?.take?.duration_s).toBe(5.2)
   })
+  it("the opening voice keeps the provider that made the take, so a local take is not stale", () => {
+    const local = { ...take(2), provider: "qwen", voice_id: "ryan", rate_pct: 0, model_id: undefined }
+    const after = produce(trimmed(), (d) => ops.addOpeningVoice(d, "scn_01JDXQUICKMAIN", "Watch this.", local, 3, true))
+    expectValid(after)
+    expect(after.scenes[0].narration?.voice).toEqual({ provider: "qwen", voice_id: "ryan", rate_pct: 0 })
+  })
   it("a short hook leaves the opening scene as it was", () => {
     const before = trimmed()
     expect(ops.openingSceneSeconds(before, "scn_01JDXQUICKMAIN", 2)).toBe(3)

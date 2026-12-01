@@ -407,7 +407,9 @@ export function addOpeningVoice(doc: Project, sceneId: string, text: string, tak
     setDuration(doc, sceneId, "fixed", openingSeconds)
   }
   setNarrationText(doc, sceneId, text)
-  scene.narration!.voice = { provider: "elevenlabs", voice_id: take.voice_id ?? "", rate_pct: take.rate_pct ?? 0, model_id: take.model_id }
+  const provider = (take.provider ?? "elevenlabs") as Project["voice"]["provider"]
+  scene.narration!.voice = { provider, voice_id: take.voice_id ?? "", rate_pct: take.rate_pct ?? 0,
+    ...(provider === "elevenlabs" ? { model_id: take.model_id } : {}) }
   setNarrationOffset(doc, sceneId, 0)
   attachTake(doc, sceneId, take)
   scene.audio.narration.enabled = true

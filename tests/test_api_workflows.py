@@ -181,7 +181,7 @@ def test_timeline_intro_story_mode_samples_more_frames_and_uses_story_prompt(cli
     prompt = payload["messages"][1]["content"]
     assert "Mode: story" in prompt[0]["text"]
     images = [part["image_url"]["url"] for part in prompt if part["type"] == "image_url"]
-    assert 4 <= len(images) <= 10 and all(base64.b64decode(image.split(",", 1)[1]).startswith(b"\xff\xd8") for image in images)
+    assert 4 <= len(images) <= 16 and all(base64.b64decode(image.split(",", 1)[1]).startswith(b"\xff\xd8") for image in images)
 
 
 @pytest.mark.parametrize(("route", "credential", "status", "body", "message"), [
@@ -386,7 +386,10 @@ def test_story_voice_fits_and_aligns_each_line(client, settings, monkeypatch, la
     beats = [{"frame": 1, "role": "hook", "visible_cue": "Gate", "line": "Watch the gate swing.", "emphasis": "gate"},
              {"frame": 3, "role": "close", "visible_cue": "Open gate", "line": "Open.", "emphasis": ""}]
     def chat(config, instructions, content, session):
-        return json.dumps({"beats": beats} if isinstance(content, list) else {"line": "Watch."})
+        if isinstance(content, list):
+            return json.dumps({"beats": beats})
+        # Declining to lengthen keeps the line; the fill step is covered in its own test.
+        return json.dumps({"line": json.loads(content)["line"] if "dead air" in instructions else "Watch."})
     monkeypatch.setattr(providers, "go_chat", chat)
     short = tmp_path / "short.wav"
     long = tmp_path / "long.wav"
@@ -454,3 +457,33 @@ def test_story_can_use_all_ten_sampled_frames():
     parsed, script = parse(json.dumps({"beats": beats}), "story", list(range(10)))
     request = TakeBody(scene_id="opening", text=script, provider="elevenlabs", beat_lines=[b["line"] for b in parsed])
     assert len(request.beat_lines) == 10
+
+
+@needs_ffmpeg
+def test_story_line_that_leaves_dead_air_is_lengthened_once(settings, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from shorts_studio.render.ffmpeg import CancelToken
+    from shorts_studio.speech import story, takes
+
+    lengths = {"Dunk.": 0.4, "Look at him hang on that rim after the dunk.": 2.6, "Bench laughs.": 1.0}
+    def generate(settings, text, *args, **kwargs):
+        path = tmp_path / f"{len(text)}.wav"
+        run(["-f", "lavfi", "-i", f"sine=frequency=440:duration={lengths[text]}", "-ar", "48000", "-ac", "1",
+             str(path)], label="test voice")
+        return takes.from_audio(settings, path, text, "imported")
+    monkeypatch.setattr(takes, "generate", generate)
+    asked = []
+    def chat(config, instructions, content, session):
+        asked.append(json.loads(content))
+        return json.dumps({"line": "Look at him hang on that rim after the dunk."})
+    monkeypatch.setattr(providers, "go_chat", chat)
+    draft = {"beats": [{"role": "hook", "source_time_s": 0.0, "visible_cue": "rim"},
+                       {"role": "close", "source_time_s": 4.0, "visible_cue": "bench"}], "in_s": 0.0, "budget_s": 6.0}
+    body = SimpleNamespace(beat_lines=["Dunk.", "Bench laughs."], text="Dunk. Bench laughs.", budget_s=6.0,
+                           provider="qwen", voice_id="ryan", rate_pct=0, model_id=None, draft_job_id="job")
+    ctx = SimpleNamespace(cancel=CancelToken(), job_id="job", progress=lambda pct, stage: None)
+    take, lines = story.generate(settings, {}, ctx, body, draft, 1.0, "prj")
+    assert lines == ["Look at him hang on that rim after the dunk.", "Bench laughs."]
+    assert len(asked) == 1 and asked[0]["window_s"] == 4.0 and asked[0]["target_words"] > 1
+    assert take["words"][-2][0] == "Bench" and take["words"][-2][1] >= 4.0
