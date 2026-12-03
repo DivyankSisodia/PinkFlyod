@@ -4,7 +4,77 @@ import { useState } from "react"
 import * as ops from "../../model/ops"
 import type { Scene } from "../../model/types"
 import { useEditor } from "../../state/editor"
-import { Section, Slider, TextField, secFmt } from "./controls"
+import { layerTime } from "../../player/timing"
+import { TextRemovalDialog } from "./TextRemovalDialog"
+import { Choice, Section, Slider, TextField, secFmt } from "./controls"
+
+const MASK_MODES = [
+  { value: "blur", label: "Blur" },
+  { value: "delogo", label: "Delogo" },
+  { value: "bar", label: "Dark bar" },
+] as const
+
+function MasksControls({ scene }: { scene: Scene }) {
+  const doc = useEditor((s) => s.doc)!
+  const { apply } = useEditor.getState()
+  const masks = scene.overlays.masks ?? []
+  const pctFmt = (v: number) => `${Math.round(v * 100)}%`
+  const primarySeg = ops.primarySegment(doc, scene)
+  const primarySrc = primarySeg ? doc.sources[primarySeg.seg.source_id] : null
+  const [removalStart, setRemovalStart] = useState<number | null>(null)
+
+  function openTextRemoval() {
+    const { timeline, playhead } = useEditor.getState()
+    const resolved = timeline?.scenes.find((item) => item.id === scene.id)
+    const layer = resolved?.layers.find((item) => item.slot === "primary")
+    const local = resolved ? playhead - resolved.start_s : -1
+    setRemovalStart(resolved && layer && local >= 0 && local < resolved.duration_s
+      ? layerTime(layer, local, doc.output.fps).mediaT : primarySeg?.seg.in_s ?? 0)
+  }
+
+  return (
+    <>
+      <div className="subhead">Hide original subtitles / text</div>
+      <div className="hint">Covers or blurs burned-in text on the source video before your captions render on top.</div>
+      {masks.map((m) => (
+        <div key={m.id} className="subgroup" data-testid="mask-item">
+          <div className="row between">
+            <Choice label="Mask style" value={m.mode} testid="mask-mode" options={MASK_MODES}
+              onChange={(v) => apply((d) => ops.setMask(d, scene.id, m.id, { mode: v }))} />
+            <button onClick={() => apply((d) => ops.removeMask(d, scene.id, m.id))} title="Remove mask"
+              data-testid="remove-mask">✕</button>
+          </div>
+          <Slider label="Left" value={m.x} min={0} max={0.95} step={0.01} fmt={pctFmt}
+            onChange={(v) => apply((d) => ops.setMask(d, scene.id, m.id, { x: v }))} />
+          <Slider label="Top" value={m.y} min={0} max={0.95} step={0.01} fmt={pctFmt}
+            onChange={(v) => apply((d) => ops.setMask(d, scene.id, m.id, { y: v }))} />
+          <Slider label="Width" value={m.w} min={0.05} max={1} step={0.01} fmt={pctFmt}
+            onChange={(v) => apply((d) => ops.setMask(d, scene.id, m.id, { w: v }))} />
+          <Slider label="Height" value={m.h} min={0.03} max={0.5} step={0.01} fmt={pctFmt}
+            onChange={(v) => apply((d) => ops.setMask(d, scene.id, m.id, { h: v }))} />
+          <div className="row">
+            <label>from <input type="number" step={0.1} min={0} value={m.start_s ?? 0} aria-label="Mask start"
+              onChange={(e) => apply((d) => ops.setMask(d, scene.id, m.id, { start_s: Number(e.target.value) }))} /></label>
+            <label>to <input type="number" step={0.1} min={0} placeholder="end" value={m.end_s ?? ""} aria-label="Mask end"
+              onChange={(e) => apply((d) => ops.setMask(d, scene.id, m.id, { end_s: e.target.value === "" ? null : Number(e.target.value) }))} /></label>
+          </div>
+        </div>
+      ))}
+      <button onClick={() => apply((d) => ops.addMask(d, scene.id, "blur"))} data-testid="add-mask">
+        + Hide original text box
+      </button>
+      {primarySrc?.kind === "video" && (
+        <div className="subgroup" data-testid="ai-clean-watermark">
+          <button onClick={openTextRemoval} data-testid="run-ai-clean">Remove burned-in text…</button>
+          {removalStart !== null && primarySeg && (
+            <TextRemovalDialog sourceId={primarySeg.seg.source_id} initialTime={removalStart}
+              onClose={() => setRemovalStart(null)} />
+          )}
+        </div>
+      )}
+    </>
+  )
+}
 
 const CAPTION_MODES = [
   { value: "inherit", label: "Project default" },
@@ -68,6 +138,7 @@ export function CaptionsSection({ scene }: { scene: Scene }) {
             + Caption at the playhead</button>
         </>
       )}
+      <MasksControls scene={scene} />
     </Section>
   )
 }
@@ -150,6 +221,7 @@ export function OverlaysSection({ scene }: { scene: Scene }) {
         </div>
       ))}
       <button onClick={() => apply((d) => ops.addText(d, scene.id))} data-testid="add-text">+ Text</button>
+      <MasksControls scene={scene} />
     </Section>
   )
 }

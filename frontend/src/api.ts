@@ -39,6 +39,16 @@ export type ProviderSettings = {
   elevenlabs_model: string; elevenlabs_voice: string
 }
 
+export type TextKeyframe = { time_s: number; x: number; y: number; w: number; h: number }
+export type TextTrack = {
+  mode: "fixed" | "moving"
+  fps: number
+  width: number
+  height: number
+  times: number[]
+  boxes: ([number, number, number, number] | null)[]
+}
+
 export const api = {
   health: () => call<{ ok: boolean; version: string; ffmpeg: string; data_dir: string }>("GET", "/api/health"),
   dialog: (mode: "open_files" | "open_file" | "open_folder", title: string) =>
@@ -150,6 +160,10 @@ export const api = {
   sampleMusic: (pid: string) => call<{ sources: Record<string, Source> }>("POST", `/api/projects/${pid}/music/sample`),
   previewClip: (pid: string, project: Project, sceneId: string, t0: number, t1: number) =>
     call<Blob>("POST", `/api/projects/${pid}/preview-clip`, { project, scene_id: sceneId, t0, t1 }),
+  trackText: (pid: string, sourceId: string, mode: TextTrack["mode"], keyframes: TextKeyframe[]) =>
+    call<{ job_id: string }>("POST", `/api/projects/${pid}/sources/${sourceId}/track-text`, { mode, keyframes }),
+  cleanWatermark: (pid: string, sourceId: string, trackJobId: string) =>
+    call<{ job_id: string }>("POST", `/api/projects/${pid}/sources/${sourceId}/clean-watermark`, { track_job_id: trackJobId }),
 }
 
 export interface GameplayPick {

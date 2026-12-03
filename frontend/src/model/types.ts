@@ -79,6 +79,17 @@ export interface ResolvedNarration {
   words: [string, number, number][]
 }
 
+export interface ResolvedMask {
+  mode: "blur" | "delogo" | "bar"
+  x: number
+  y: number
+  w: number
+  h: number
+  start_s?: number
+  end_s?: number
+  color: string
+}
+
 export interface ResolvedScene {
   id: string
   index: number
@@ -96,6 +107,7 @@ export interface ResolvedScene {
     pip: ResolvedPip | null
   }
   layers: ResolvedLayer[]
+  masks?: ResolvedMask[]
   overlays: ResolvedOverlay[]
   audio: ResolvedAudio[]
   narration: ResolvedNarration | null

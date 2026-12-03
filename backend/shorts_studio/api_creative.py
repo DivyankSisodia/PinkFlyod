@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import os
 import tempfile
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -15,7 +17,8 @@ from .narration_plan import MAX_BEATS
 from . import ai_log, providers
 from .db import Database
 from .jobs import JobError, JobManager
-from .media import gameplay, importer, samples
+from .media import gameplay, importer, samples, text_repair, text_track, watermark_clean
+from .media.probe import probe_file
 from .project import presets
 from .project.store import InvalidProject, ProjectNotFound, ProjectStore
 from .render import ffmpeg as ff
@@ -90,6 +93,28 @@ class ClipBody(BaseModel):
     scene_id: str
     t0: float
     t1: float
+
+
+class CleanWatermarkBody(BaseModel, extra="forbid"):
+    y_min: float = Field(default=0.64, ge=0.0, le=0.95)
+    y_max: float = Field(default=0.74, ge=0.05, le=1.0)
+
+
+class TextKeyframe(BaseModel):
+    time_s: float = Field(ge=0, allow_inf_nan=False)
+    x: float = Field(ge=0, lt=1)
+    y: float = Field(ge=0, lt=1)
+    w: float = Field(gt=0, le=1)
+    h: float = Field(gt=0, le=1)
+
+
+class TrackTextBody(BaseModel):
+    mode: Literal["fixed", "moving"]
+    keyframes: list[TextKeyframe] = Field(min_length=1, max_length=32)
+
+
+class ApplyTextBody(BaseModel):
+    track_job_id: str = Field(min_length=1, max_length=80)
 
 
 def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager, store: ProjectStore,
@@ -375,3 +400,81 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             raise HTTPException(422, str(e)) from None
         finally:
             Path(tmp).unlink(missing_ok=True)
+
+    def text_source(pid: str, sid: str):
+        src = load(pid).doc["sources"].get(sid)
+        if not src or src["kind"] != "video":
+            raise HTTPException(404, "Video source not found.")
+        src_path = settings.resolve_media_path(src["path"])
+        if not src_path.is_file():
+            raise HTTPException(422, "Relink the source video before removing its text.")
+        return src, src_path
+
+    def text_source_identity(src: dict, path: Path):
+        info = path.stat()
+        return [src["path"], src["fingerprint"]["sample_sha256"], info.st_size, info.st_mtime_ns]
+
+    @app.post("/api/projects/{pid}/sources/{sid}/track-text")
+    def track_source_text(pid: str, sid: str, body: TrackTextBody):
+        src, path = text_source(pid, sid)
+        if body.mode == "fixed" and len(body.keyframes) != 1:
+            raise HTTPException(422, "Select one box for fixed text.")
+        for key in body.keyframes:
+            if key.x + key.w > 1.000001 or key.y + key.h > 1.000001:
+                raise HTTPException(422, "Keep the selection inside the source picture.")
+        identity = text_source_identity(src, path)
+
+        def work(ctx):
+            try:
+                track = text_track.track_video(path, body.mode, [key.model_dump() for key in body.keyframes],
+                                              cancel=ctx.cancel, progress=ctx.progress)
+            except watermark_clean.WatermarkCleanError as e:
+                raise JobError(str(e)) from e
+            return {"source_id": sid, "source_identity": identity, "track": track}
+
+        return {"job_id": jobs.submit("track_text", work, project_id=pid, pool="media")}
+
+    @app.post("/api/projects/{pid}/sources/{sid}/clean-watermark")
+    def clean_source_watermark(pid: str, sid: str, body: ApplyTextBody | CleanWatermarkBody):
+        src, src_path = text_source(pid, sid)
+        identity = text_source_identity(src, src_path)
+        track = None
+        if isinstance(body, ApplyTextBody):
+            job = db.get_job(body.track_job_id)
+            if not job or job["project_id"] != pid or job["kind"] != "track_text" or job["status"] != "done":
+                raise HTTPException(422, "Preview the text mask before applying it.")
+            result = job["result"]
+            if result["source_id"] != sid or result["source_identity"] != identity:
+                raise HTTPException(409, "The source changed. Preview the text mask again.")
+            track = result["track"]
+            cache_key = f"text-repair-v1:{body.track_job_id}"
+        else:
+            cache_key = f"{src['fingerprint']['sample_sha256']}:{body.y_min:.3f}:{body.y_max:.3f}"
+
+        def work(ctx):
+            digest = hashlib.sha256(cache_key.encode()).hexdigest()[:12]
+            out_path = settings.data_dir / "media" / "cleaned" / f"{sid}-{digest}.mp4"
+            if not out_path.is_file():
+                try:
+                    if track is not None:
+                        text_repair.repair_video(src_path, out_path, track, cancel=ctx.cancel, progress=ctx.progress)
+                    else:
+                        watermark_clean.clean_video(
+                            src_path, out_path, y_min=body.y_min, y_max=body.y_max,
+                            cancel=ctx.cancel, progress=ctx.progress,
+                        )
+                except watermark_clean.WatermarkCleanError as e:
+                    raise JobError(str(e)) from e
+            kind, fp, extra = probe_file(out_path)
+            if kind != "video":
+                raise JobError("Cleaned file is not a valid video.")
+            current, current_path = text_source(pid, sid)
+            if text_source_identity(current, current_path) != identity:
+                raise JobError("The source changed during removal. Preview the text mask again.")
+            proj_path = settings.to_project_path(out_path)
+            if track is None:
+                updated = {**src, "path": proj_path, "fingerprint": fp}
+                importer.register(settings, db, jobs, sid, updated, extra)
+            return {"source_id": sid, "project_path": proj_path, "fingerprint": fp}
+
+        return {"job_id": jobs.submit("clean_watermark", work, project_id=pid, pool="media")}

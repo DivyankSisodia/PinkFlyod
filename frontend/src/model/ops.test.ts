@@ -381,4 +381,22 @@ describe("voiceover intro clip", () => {
     expectValid(cleared)
     expect(cleared.scenes[0].narration?.voice).toBeNull()
   })
+
+  it("adds, updates, duplicates, and removes text-hide masks safely within schema bounds", () => {
+    const base = produce(example("quick-short-13s"), (d) => {
+      ops.addMask(d, "scn_01JDXQUICKMAIN", "blur")
+      const maskId = d.scenes[0].overlays.masks![0].id
+      ops.setMask(d, "scn_01JDXQUICKMAIN", maskId, { mode: "delogo", x: 0.1, y: 0.75, w: 0.9, h: 0.8 })
+      ops.duplicateScene(d, "scn_01JDXQUICKMAIN")
+    })
+    expectValid(base)
+    const m0 = base.scenes[0].overlays.masks![0]
+    const m1 = base.scenes[1].overlays.masks![0]
+    expect(m0).toMatchObject({ mode: "delogo", x: 0.1, y: 0.75, w: 0.9, h: 0.6 })
+    expect(m1.id).not.toBe(m0.id)
+
+    const removed = produce(base, (d) => ops.removeMask(d, "scn_01JDXQUICKMAIN", m0.id))
+    expectValid(removed)
+    expect(removed.scenes[0].overlays.masks).toEqual([])
+  })
 })

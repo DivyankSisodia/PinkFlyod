@@ -1,0 +1,64 @@
+.text-removal.modal-box {
+  width: min(620px, 94vw);
+}
+
+.text-removal h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.text-removal-mode,
+.text-removal-transport,
+.text-removal-keys,
+.text-removal-actions {
+  gap: 8px;
+}
+
+.text-removal-preview {
+  position: relative;
+  margin: 12px auto;
+  background: #000;
+}
+
+.text-removal-preview video {
+  display: block;
+  width: 100%;
+}
+
+.text-removal-draw {
+  position: absolute;
+  inset: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.text-removal-draw[data-playing="true"] {
+  cursor: default;
+}
+
+.text-removal-box {
+  position: absolute;
+  border: 1px solid #7af4d5;
+  background: rgb(122 244 213 / 18%);
+  pointer-events: none;
+}
+
+.text-removal-transport input {
+  flex: 1;
+}
+
+.text-removal-transport output {
+  min-width: 54px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.text-removal-keys,
+.text-removal-actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.text-removal-actions {
+  justify-content: end;
+}

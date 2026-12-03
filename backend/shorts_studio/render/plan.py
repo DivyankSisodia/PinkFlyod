@@ -236,6 +236,22 @@ def scene_graph(scene: dict, timeline: dict, paths: dict[str, Path], raster_path
             bi = inputs.add("-loop", "1", "-framerate", str(fps), "-t", _num(dur + 1), "-i", str(raster_path(pip["border"])))
             chains.append(f"[{base}][{bi}:v]overlay={r['x']}:{r['y']}:format=yuv420[{nxt}br]")
             base = f"{nxt}br"
+    for mi, mk in enumerate(scene.get("masks") or []):
+        m_start = mk.get("start_s", 0.0)
+        m_end = mk.get("end_s", dur)
+        m_enable = "" if m_start <= 0 and m_end >= dur - 1e-6 else \
+            f":enable='between(t,{m_start:.4f},{m_end - 1e-4:.4f})'"
+        if mk["mode"] == "blur":
+            chains.append(
+                f"[{base}]split[{base}_m{mi}a][{base}_m{mi}b];"
+                f"[{base}_m{mi}b]crop={mk['w']}:{mk['h']}:{mk['x']}:{mk['y']},gblur=sigma=18[{base}_m{mi}bl];"
+                f"[{base}_m{mi}a][{base}_m{mi}bl]overlay={mk['x']}:{mk['y']}:format=yuv420{m_enable}[bm{mi}]"
+            )
+        elif mk["mode"] == "delogo":
+            chains.append(f"[{base}]delogo=x={mk['x']}:y={mk['y']}:w={mk['w']}:h={mk['h']}{m_enable}[bm{mi}]")
+        else:
+            chains.append(f"[{base}]drawbox=x={mk['x']}:y={mk['y']}:w={mk['w']}:h={mk['h']}:color={_hex(mk.get('color') or '#000000D9')}:t=fill{m_enable}[bm{mi}]")
+        base = f"bm{mi}"
     statics = [o for o in scene["overlays"] if o["kind"] != "caption"]
     for j, ov in enumerate(statics):
         i = inputs.add("-loop", "1", "-framerate", str(fps), "-t", _num(dur + 1), "-i", str(raster_path(ov["raster"])))
@@ -269,6 +285,7 @@ def scene_spec(scene: dict, timeline: dict, sources: dict[str, dict]) -> dict:
         layers.append(entry)
     return {"v": PLAN_VERSION, "output": timeline["output"], "frames": scene["frames"],
             "background": scene["background_color"], "layout": scene["layout"], "layers": layers,
+            "masks": scene.get("masks") or [],
             "overlays": [{k: o[k] for k in ("kind", "raster", "start_s", "end_s")} for o in scene["overlays"]]}
 
 

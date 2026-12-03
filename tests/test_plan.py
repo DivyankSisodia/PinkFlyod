@@ -206,3 +206,23 @@ def test_previews_cut_the_real_segment():
 
 def test_concat_list_escapes_quotes():
     assert "it'\\''s.mp4" in P.concat_list([Path("C:/a/it's.mp4")])
+
+
+def test_text_masks_clamp_safely_and_render_before_captions(quick):
+    quick["captions"]["enabled"] = True
+    quick["scenes"][0]["captions"]["mode"] = "manual"
+    quick["scenes"][0]["captions"]["manual_cues"] = [{"start_s": 0.0, "end_s": 2.0, "text": "Our caption"}]
+    quick["scenes"][0]["overlays"]["masks"] = [
+        {"id": "ovl_MASK1", "mode": "delogo", "x": 0.0, "y": 0.0, "w": 1.0, "h": 0.2, "start_s": 0.0, "end_s": 4.3, "color": "#000000D9"},
+        {"id": "ovl_MASK2", "mode": "blur", "x": 0.05, "y": 0.7, "w": 0.9, "h": 0.15, "color": "#000000D9"},
+        {"id": "ovl_MASK3", "mode": "bar", "x": 0.1, "y": 0.85, "w": 0.8, "h": 0.1, "color": "#111111E6"},
+    ]
+    cmd, tl = scmd(quick)
+    masks = tl["scenes"][0]["masks"]
+    assert masks[0]["x"] >= 1 and masks[0]["y"] >= 1
+    assert masks[0]["x"] + masks[0]["w"] <= 1079
+    g = cmd.graph
+    assert f"delogo=x={masks[0]['x']}:y={masks[0]['y']}:w={masks[0]['w']}:h={masks[0]['h']}:enable='between(t,0.0000,4.2999)'" in g
+    assert "gblur=sigma=18" in g
+    assert "drawbox=x=108:y=1632:w=864:h=192:color=0x111111@0.902:t=fill" in g
+    assert g.index("delogo=") < g.index("gblur=sigma=18") < g.index("[cap]overlay=")

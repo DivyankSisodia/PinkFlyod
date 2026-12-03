@@ -39,7 +39,7 @@ export function Inspector({ onTrim, onPickGameplay }: { onTrim: (t: TrimTarget) 
 
   const hasVoice = !!scene?.narration
   const hasCaptions = !!scene && doc.captions.enabled && scene.captions.mode !== "off"
-  const hasOverlays = !!scene && (scene.overlays.label.visible || !!scene.overlays.reddit_card || scene.overlays.texts.length > 0)
+  const hasOverlays = !!scene && (scene.overlays.label.visible || !!scene.overlays.reddit_card || scene.overlays.texts.length > 0 || (scene.overlays.masks?.length ?? 0) > 0)
   const hasAudio = !!scene && (scene.sfx.length > 0 || (!!doc.audio.music && scene.audio.music.enabled))
   const hasProjectActive = issues.length > 0 || !!doc.audio.music || doc.ranking.enabled || !!doc.overlays.title_bar || !!doc.overlays.hook
   const primarySeg = scene ? ops.primarySegment(doc, scene) : null

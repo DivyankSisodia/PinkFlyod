@@ -214,7 +214,7 @@ export function ProjectSection() {
               fmt={(v) => `${Math.round(v * 100)}%`} onChange={(v) => apply((d) => ops.setCaptions(d, { anchor_y: v }))} />
             <Slider label="Words at once" value={c.style.max_words} min={1} max={6} step={1} fmt={(v) => String(v)}
               onChange={(v) => apply((d) => ops.setCaptions(d, { max_words: v }))} />
-            <div className="hint">Captions always stay inside the Shorts safe area.</div>
+            <div className="hint">Drag captions directly up/down in the preview, or adjust Height. They always stay inside the Shorts safe area.</div>
           </>
         )}
       </Section>

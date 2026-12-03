@@ -669,6 +669,24 @@
       }
     },
 
+    "textMask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "mode", "x", "y", "w", "h"],
+      "description": "Covers or blurs burned-in text/subtitles on the source footage before new captions are drawn.",
+      "properties": {
+        "id": { "$ref": "#/$defs/overlayId" },
+        "mode": { "enum": ["blur", "delogo", "bar"] },
+        "x": { "$ref": "#/$defs/unit" },
+        "y": { "$ref": "#/$defs/unit" },
+        "w": { "type": "number", "minimum": 0.04, "maximum": 1 },
+        "h": { "type": "number", "minimum": 0.02, "maximum": 0.6 },
+        "start_s": { "$ref": "#/$defs/seconds" },
+        "end_s": { "type": ["number", "null"], "minimum": 0, "description": "null = end of scene." },
+        "color": { "$ref": "#/$defs/color" }
+      }
+    },
+
     "sceneOverlays": {
       "type": "object",
       "additionalProperties": false,
@@ -690,7 +708,8 @@
           }
         },
         "reddit_card": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/redditCard" }] },
-        "texts": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/textOverlay" } }
+        "texts": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/textOverlay" } },
+        "masks": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/textMask" } }
       }
     },
 

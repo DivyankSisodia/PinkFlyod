@@ -84,7 +84,13 @@ export function Player({ projectId }: { projectId: string }) {
   const docRef = useRef(doc)
   const tlRef = useRef(timeline)
   const scheduledFor = useRef<Timeline | null>(null)
-  const drag = useRef<{ x: number; y: number; fx: number; fy: number; scene: string; slot: Slot; layer: ResolvedLayer } | null>(null)
+  const resolvedAnchorY = useRef(doc?.captions.anchor_y ?? 0.72)
+  const drag = useRef<
+    | { kind: "layer"; x: number; y: number; fx: number; fy: number; scene: string; slot: Slot; layer: ResolvedLayer }
+    | { kind: "caption"; startY: number; startAnchor: number }
+    | null
+  >(null)
+  const [hoverCaption, setHoverCaption] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [showSafe, setShowSafe] = useState(true)
   const [exact, setExact] = useState<{ url: string; t: number } | null>(null)
@@ -94,6 +100,11 @@ export function Player({ projectId }: { projectId: string }) {
   showSafeRef.current = showSafe
   docRef.current = doc
   tlRef.current = timeline
+
+  // Track the anchor_y that the current timeline's caption rasters were rendered at.
+  useEffect(() => {
+    if (timeline) resolvedAnchorY.current = docRef.current?.captions.anchor_y ?? 0.72
+  }, [timeline])
 
   // Keep one media element per (source, slot) the timeline uses, and load every overlay image and sound.
   useEffect(() => {
@@ -424,10 +435,67 @@ export function Player({ projectId }: { projectId: string }) {
         ctx.restore()
         if (layer.pip?.border && drawRaster(ctx, layer.pip.border, rx, ry, rw, rh)) drawnLayers.push(`${layer.slot}:pip_border`)
       }
+      const ds = docRef.current?.scenes.find((s) => s.id === scene.id)
+      const liveMasks = ds?.overlays.masks?.map((m) => {
+        const mw = Math.max(4, Math.min(W - 2, Math.round(m.w * W)))
+        const mh = Math.max(4, Math.min(H - 2, Math.round(m.h * H)))
+        const mx = Math.max(1, Math.min(W - mw - 1, Math.round(m.x * W)))
+        const my = Math.max(1, Math.min(H - mh - 1, Math.round(m.y * H)))
+        return {
+          mode: m.mode, x: mx, y: my, w: mw, h: mh,
+          start_s: m.start_s ?? 0, end_s: m.end_s ?? scene.duration_s,
+          color: m.color ?? "#000000D9",
+        }
+      }) ?? scene.masks ?? []
+      for (const mk of liveMasks) {
+        const mStart = mk.start_s ?? 0
+        const mEnd = mk.end_s ?? scene.duration_s
+        if (local < mStart || local >= mEnd) continue
+        const rx = mk.x * k
+        const ry = mk.y * k
+        const rw = mk.w * k
+        const rh = mk.h * k
+        ctx.save()
+        if (mk.mode === "bar") {
+          ctx.fillStyle = mk.color || "#000000D9"
+          ctx.fillRect(rx, ry, rw, rh)
+        } else {
+          ctx.beginPath()
+          ctx.rect(rx, ry, rw, rh)
+          ctx.clip()
+          ctx.filter = mk.mode === "blur" ? "blur(12px)" : "blur(7px)"
+          ctx.drawImage(canvasRef.current!, 0, 0)
+        }
+        ctx.restore()
+        if (!playingRef.current) {
+          ctx.save()
+          ctx.setLineDash([4, 3])
+          ctx.strokeStyle = "rgba(255,255,255,0.45)"
+          ctx.lineWidth = 1
+          ctx.strokeRect(rx + 0.5, ry + 0.5, rw - 1, rh - 1)
+          ctx.restore()
+        }
+      }
+      const liveAnchorY = docRef.current?.captions.anchor_y ?? resolvedAnchorY.current
+      const captionDy = (liveAnchorY - resolvedAnchorY.current) * tl.safe_area.h * k
       for (const o of scene.overlays) {
-        if (local >= o.start_s && local < o.end_s && drawRaster(ctx, o.raster, 0, 0, VIEW_W, VIEW_H)) {
+        if (local < o.start_s || local >= o.end_s) continue
+        const dy = o.kind === "caption" ? captionDy : 0
+        const img = rasters.current.get(o.raster)
+        if (img && img.complete && img.naturalWidth) {
+          ctx.drawImage(img, 0, dy, VIEW_W, VIEW_H)
           drawnOverlays.push(o.kind)
         }
+      }
+      if (!playingRef.current && scene.overlays.some((o) => o.kind === "caption" && local >= o.start_s && local < o.end_s)) {
+        const sa = tl.safe_area
+        const cy = (sa.y + liveAnchorY * sa.h) * k
+        ctx.save()
+        ctx.setLineDash([4, 3])
+        ctx.strokeStyle = hoverCaption || drag.current?.kind === "caption" ? "rgba(255, 225, 26, 0.85)" : "rgba(255, 225, 26, 0.35)"
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(sa.x * k + 8, cy - 36, sa.w * k - 16, 72)
+        ctx.restore()
       }
     }
     for (const o of tl.overlays) {
@@ -453,7 +521,17 @@ export function Player({ projectId }: { projectId: string }) {
     }
   }
 
-  // Drag the picture to move the crop of the layer under the pointer (the PiP inset sits on top).
+  function isCaptionHit(tl: Timeline, d: Project, px: number, py: number): boolean {
+    const scene = sceneAt(tl, tRef.current)
+    if (!scene) return false
+    const local = tRef.current - scene.start_s
+    if (!scene.overlays.some((o) => o.kind === "caption" && local >= o.start_s && local < o.end_s)) return false
+    const sa = tl.safe_area
+    const cy = sa.y + d.captions.anchor_y * sa.h
+    return px >= sa.x && px <= sa.x + sa.w && Math.abs(py - cy) <= 90
+  }
+
+  // Drag captions vertically to place subtitles, or drag the picture to move the crop of the layer under the pointer.
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     const tl = tlRef.current
     const d = docRef.current
@@ -464,6 +542,12 @@ export function Player({ projectId }: { projectId: string }) {
     const toOut = tl.output.width / box.width
     const px = (e.clientX - box.left) * toOut
     const py = (e.clientY - box.top) * toOut
+    if (isCaptionHit(tl, d, px, py)) {
+      drag.current = { kind: "caption", startY: e.clientY, startAnchor: d.captions.anchor_y }
+      e.currentTarget.setPointerCapture(e.pointerId)
+      beginGesture()
+      return
+    }
     const ds = d.scenes.find((s) => s.id === scene.id)
     if (!ds) return
     select(scene.id)
@@ -474,7 +558,7 @@ export function Player({ projectId }: { projectId: string }) {
     const rf = ds.layers[hit.slot]?.reframe
     if (!rf) return
     useEditor.getState().selectLayer(hit.slot)
-    drag.current = { x: e.clientX, y: e.clientY, fx: rf.focus.x, fy: rf.focus.y, scene: scene.id, slot: hit.slot, layer: hit }
+    drag.current = { kind: "layer", x: e.clientX, y: e.clientY, fx: rf.focus.x, fy: rf.focus.y, scene: scene.id, slot: hit.slot, layer: hit }
     e.currentTarget.setPointerCapture(e.pointerId)
     beginGesture()
   }
@@ -482,9 +566,26 @@ export function Player({ projectId }: { projectId: string }) {
   function onPointerMove(e: React.PointerEvent<HTMLCanvasElement>) {
     const g = drag.current
     const tl = tlRef.current
-    if (!g || !tl || !g.layer.src || !g.layer.dst || !g.layer.source_size) return
+    const d = docRef.current
     const rect = e.currentTarget.getBoundingClientRect()
-    const toOut = tl.output.width / rect.width
+    const toOut = tl ? tl.output.width / rect.width : 1
+    if (!g) {
+      if (tl && d) {
+        const px = (e.clientX - rect.left) * toOut
+        const py = (e.clientY - rect.top) * toOut
+        const hit = isCaptionHit(tl, d, px, py)
+        if (hit !== hoverCaption) setHoverCaption(hit)
+      }
+      return
+    }
+    if (g.kind === "caption") {
+      if (!tl) return
+      const dyOut = (e.clientY - g.startY) * toOut
+      const nextAnchor = Math.max(0, Math.min(1, g.startAnchor + dyOut / Math.max(1, tl.safe_area.h)))
+      apply((draft) => ops.setCaptions(draft, { anchor_y: nextAnchor }))
+      return
+    }
+    if (!tl || !g.layer.src || !g.layer.dst || !g.layer.source_size) return
     const dx = (e.clientX - g.x) * toOut
     const dy = (e.clientY - g.y) * toOut
     const { src, dst, source_size: ss } = g.layer
@@ -533,8 +634,10 @@ export function Player({ projectId }: { projectId: string }) {
     <div className="player">
       <div className="player-stage">
         <canvas ref={canvasRef} width={VIEW_W} height={VIEW_H} className="player-canvas" data-testid="preview-canvas"
+          style={{ cursor: hoverCaption ? "ns-resize" : undefined }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-          onPointerCancel={onPointerUp} title="Drag to move the crop" />
+          onPointerLeave={() => setHoverCaption(false)} onPointerCancel={onPointerUp}
+          title={hoverCaption ? "Drag up or down to move captions" : "Drag to move the crop"} />
         {exact && (
           <div className="exact">
             <div className="exact-head">

@@ -34,6 +34,10 @@ local-voice = [
 ui-test = [
     "playwright>=1.45",
 ]
+ai-clean = [
+    "opencv-python-headless>=4.9",
+    "simple-lama-inpainting>=0.1.0",
+]
 
 [project.scripts]
 shorts-studio = "shorts_studio.__main__:main"

@@ -603,6 +603,10 @@ reddit_card: (null | RedditCard)
  * @maxItems 20
  */
 texts: TextOverlay[]
+/**
+ * @maxItems 8
+ */
+masks?: TextMask[]
 }
 /**
  * Vote and comment counts appear only when the user typed them in; the app never invents them.
@@ -649,6 +653,26 @@ x: Unit
 y: Unit
 }
 style: TextStyle
+}
+/**
+ * Covers or blurs burned-in text/subtitles on the source footage before new captions are drawn.
+ * 
+ * This interface was referenced by `Project`'s JSON-Schema
+ * via the `definition` "textMask".
+ */
+export interface TextMask {
+id: OverlayId
+mode: ("blur" | "delogo" | "bar")
+x: Unit
+y: Unit
+w: number
+h: number
+start_s?: Seconds
+/**
+ * null = end of scene.
+ */
+end_s?: (number | null)
+color?: Color
 }
 /**
  * This interface was referenced by `Project`'s JSON-Schema

@@ -570,6 +570,32 @@ export function removeText(doc: Project, sceneId: string, id: string) {
   o.texts = o.texts.filter((t) => t.id !== id)
 }
 
+export function addMask(doc: Project, sceneId: string, mode: "blur" | "delogo" | "bar" = "blur") {
+  const ov = sceneById(doc, sceneId).overlays
+  ov.masks ??= []
+  ov.masks.push({ id: newId("ovl"), mode, x: 0.06, y: 0.68, w: 0.88, h: 0.14, start_s: 0, end_s: null, color: "#000000D9" })
+}
+
+export function setMask(doc: Project, sceneId: string, id: string, patch: Partial<{
+  mode: "blur" | "delogo" | "bar"; x: number; y: number; w: number; h: number; start_s: number; end_s: number | null; color: string
+}>) {
+  const m = sceneById(doc, sceneId).overlays.masks?.find((x) => x.id === id)
+  if (!m) return
+  if (patch.mode) m.mode = patch.mode
+  if (patch.x !== undefined) m.x = round3(clamp(patch.x, 0, 1))
+  if (patch.y !== undefined) m.y = round3(clamp(patch.y, 0, 1))
+  if (patch.w !== undefined) m.w = round3(clamp(patch.w, 0.04, 1))
+  if (patch.h !== undefined) m.h = round3(clamp(patch.h, 0.02, 0.6))
+  if (patch.start_s !== undefined) m.start_s = round3(Math.max(0, patch.start_s))
+  if (patch.end_s !== undefined) m.end_s = patch.end_s === null ? null : round3(Math.max((m.start_s ?? 0) + 0.1, patch.end_s))
+  if (patch.color) m.color = patch.color
+}
+
+export function removeMask(doc: Project, sceneId: string, id: string) {
+  const ov = sceneById(doc, sceneId).overlays
+  if (ov.masks) ov.masks = ov.masks.filter((m) => m.id !== id)
+}
+
 export function setTitleBar(doc: Project, text: string | null) {
   if (text === null || !text.trim()) { doc.overlays.title_bar = null; return }
   doc.overlays.title_bar = doc.overlays.title_bar
@@ -679,6 +705,7 @@ export function duplicateScene(doc: Project, sceneId: string): string {
   }
   copy.sfx = copy.sfx.map((s) => ({ ...s, id: newId("sfx") }))
   copy.overlays.texts = copy.overlays.texts.map((t) => ({ ...t, id: newId("ovl") }))
+  if (copy.overlays.masks) copy.overlays.masks = copy.overlays.masks.map((m) => ({ ...m, id: newId("ovl") }))
   doc.scenes.splice(i + 1, 0, copy)
   return copy.id
 }

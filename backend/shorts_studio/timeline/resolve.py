@@ -180,7 +180,8 @@ def resolve(doc: dict, statuses: dict[str, str] | None = None) -> dict:
             "start_s": round(start_frame / fps, 6), "duration_s": round(dur, 6),
             "background_color": scene["layout"]["background_color"],
             "layout": {k: v for k, v in layout.items() if k != "draw"},
-            "layers": layers, "overlays": overlays, "audio": audio, "narration": narration, "sfx": sfx,
+            "layers": layers, "masks": _scene_masks(scene, c.W, c.H, dur),
+            "overlays": overlays, "audio": audio, "narration": narration, "sfx": sfx,
             "music_on": bool(scene["audio"]["music"]["enabled"]), "edge_fade_s": doc["audio"]["edge_fade_ms"] / 1000,
         })
         start_frame += frames
@@ -462,6 +463,32 @@ def _caption_mode(doc: dict, scene: dict) -> str:
         return "off"
     mode = scene["captions"]["mode"]
     return caps["default_mode"] if mode == "inherit" else mode
+
+
+def _scene_masks(scene: dict, width: int, height: int, dur: float) -> list[dict]:
+    """Convert normalized text-mask boxes to pixel rects safely inside [1..W-1, 1..H-1] for FFmpeg delogo."""
+    out: list[dict] = []
+    for m in scene["overlays"].get("masks") or []:
+        start_s = round(max(0.0, float(m.get("start_s") or 0.0)), 4)
+        raw_end = m.get("end_s")
+        end_s = round(dur if raw_end is None else min(dur, float(raw_end)), 4)
+        if end_s <= start_s:
+            continue
+        w = max(4, min(width - 2, round(m["w"] * width)))
+        h = max(4, min(height - 2, round(m["h"] * height)))
+        x = max(1, min(width - w - 1, round(m["x"] * width)))
+        y = max(1, min(height - h - 1, round(m["y"] * height)))
+        out.append({
+            "mode": m["mode"],
+            "x": x,
+            "y": y,
+            "w": w,
+            "h": h,
+            "start_s": start_s,
+            "end_s": end_s,
+            "color": m.get("color") or "#000000D9",
+        })
+    return out
 
 
 def _scene_overlays(c: _Ctx, scene: dict, rank: int | None, words: list[Word], dur: float, top_offset: int,
