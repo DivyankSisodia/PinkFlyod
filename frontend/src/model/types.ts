@@ -216,4 +216,7 @@ export interface GameplayClip {
   created_at: string
 }
 
-export interface VoiceOption { id: string; name: string; locale: string; gender: string }
+export interface VoiceOption {
+  id: string; name: string; locale: string; gender: string
+  accent?: string; description?: string; preview_url?: string     // ElevenLabs only
+}

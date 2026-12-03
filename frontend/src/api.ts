@@ -35,7 +35,7 @@ export type VoiceProvider = "edge" | "system" | "elevenlabs" | "qwen"
 export type AIProvider = "opencode" | "elevenlabs"
 export type ProviderOption = { id: string; name: string }
 export type ProviderSettings = {
-  opencode_configured: boolean; elevenlabs_configured: boolean; opencode_model: string; coach_model: string;
+  opencode_configured: boolean; elevenlabs_configured: boolean; opencode_model: string; intro_model: string;
   elevenlabs_model: string; elevenlabs_voice: string
 }
 
@@ -63,12 +63,12 @@ export type GrowthInsights = {
   next_slot?: { at: string; label: string; median_lift: number } | null
   outliers?: { id: string; title: string; channel: string; views: number; lift: number; duration_s: number }[]
 }
-export type CoachHook = { spoken: string; on_screen: string; trigger: string; why: string; score: number | null }
-export type CoachResult = {
-  payoff: string; hooks: CoachHook[]; titles: { text: string; why: string }[]; first_second: string; avoid: string[]
-  model: string; frames_used: number; competitors: string[]; duration_s: number
-  best_slots: Slot[]; best_length: GrowthInsights["best_length"]; next_slot: GrowthInsights["next_slot"]
+export type ElevenAccount = {
+  tier: string; used: number; limit: number; remaining: number; resets_at: number | null
+  models: { id: string; name: string; credits_per_char: number }[]
 }
+export type ThumbFrame = { index: number; time_s: number; name: string; sharpness: number }
+export type ThumbIdeas = { frames: ThumbFrame[]; pick: number; position: "top" | "middle" | "bottom"; texts: string[]; why: string; model: string | null }
 export type AuditionCandidate = { provider: VoiceProvider; voice_id: string; model_id?: string | null; rate_pct: number }
 export type AuditionResult = { text: string; results: { candidate: AuditionCandidate; take: Take | null; error: string | null }[] }
 
@@ -152,6 +152,7 @@ export const api = {
     call<{ provider: string; online: boolean; voices: VoiceOption[] }>("GET", `/api/voices?provider=${provider}`),
   generateTake: (pid: string, body: {
     scene_id: string; text: string; provider: string; voice_id: string; rate_pct: number; model_id?: string; budget_s?: number; draft_job_id?: string; beat_lines?: string[]
+    variant?: number
   }) =>
     call<{ job_id: string }>("POST", `/api/projects/${pid}/takes`, body),
   uploadTake: (pid: string, sceneId: string, text: string, file: Blob, filename: string, method: "recorded" | "imported") => {
@@ -195,11 +196,14 @@ export const api = {
     call<Blob>("POST", `/api/projects/${pid}/preview-clip`, { project, scene_id: sceneId, t0, t1 }),
   trackText: (pid: string, sourceId: string, mode: TextTrack["mode"], keyframes: TextKeyframe[]) =>
     call<{ job_id: string }>("POST", `/api/projects/${pid}/sources/${sourceId}/track-text`, { mode, keyframes }),
+  thumbnailIdeas: (pid: string, revision: number) =>
+    call<{ job_id: string }>("POST", `/api/projects/${pid}/thumbnail/ideas`, { revision }),
+  makeThumbnail: (pid: string, body: { frame: string; text: string; position: string; size: number }) =>
+    call<{ name: string; url: string; bytes: number }>("POST", `/api/projects/${pid}/thumbnail`, body),
+  elevenAccount: () => call<ElevenAccount>("GET", "/api/elevenlabs/account"),
   competitors: () => call<{ competitors: Competitor[]; insights: GrowthInsights }>("GET", "/api/competitors"),
   addCompetitor: (channel: string, limit = 60) => call<{ job_id: string }>("POST", "/api/competitors", { channel, limit }),
   deleteCompetitor: (cid: string) => call<{ ok: boolean }>("DELETE", `/api/competitors/${cid}`),
-  coach: (pid: string, revision: number, notes: string) =>
-    call<{ job_id: string }>("POST", `/api/projects/${pid}/coach`, { revision, notes }),
   voiceAudition: (pid: string, text: string, candidates: AuditionCandidate[]) =>
     call<{ job_id: string }>("POST", `/api/projects/${pid}/voice-audition`, { text, candidates }),
   cleanWatermark: (pid: string, sourceId: string, trackJobId: string) =>

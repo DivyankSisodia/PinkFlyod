@@ -85,7 +85,7 @@
 .grow-next .big { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
 .grow-next span:last-child { color: var(--muted); font-size: 12px; }
 
-.slot-list, .hit-list, .title-list, .comp-list, .audition-results, .avoid {
+.slot-list, .hit-list, .comp-list, .audition-results {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -135,42 +135,6 @@ button.link {
 }
 
 button.link:hover { color: var(--text); }
-
-.mini-select {
-  max-width: 140px;
-  font-size: 11px;
-  padding: 2px 6px;
-  border-radius: 6px;
-}
-
-/* Coach results */
-.coach-result .payoff { font-size: 12px; margin: 10px 0 0; }
-
-.hook {
-  border-top: 1px solid var(--line);
-  padding: 8px 0;
-}
-
-.hook-head { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
-.hook .score {
-  font-weight: 700;
-  font-size: 11px;
-  min-width: 20px;
-  text-align: center;
-  border-radius: 4px;
-  background: var(--accent);
-  color: #fff;
-  padding: 1px 4px;
-}
-.hook .trigger { font-size: 11px; color: var(--muted); text-transform: capitalize; }
-.hook .onscreen { font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; font-size: 14px; }
-.hook .spoken { font-size: 13px; margin: 2px 0; }
-.hook .why, .title-list .why { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
-
-.title-list li { border-top: 1px solid var(--line); padding: 6px 0; font-size: 12px; }
-.title-list li > div:first-child { margin-bottom: 4px; }
-.avoid li { font-size: 12px; color: var(--muted); padding: 2px 0; }
-.avoid li::before { content: "– "; }
 
 /* Competitors */
 .comp-list li { border-top: 1px solid var(--line); padding: 8px 0; }
@@ -222,3 +186,85 @@ button.link:hover { color: var(--text); }
 .audition-results .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .audition-results .len { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .audition-results .row.tight { grid-column: 1 / -1; }
+
+/* AI intro: versions and model */
+.intro-model { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.intro-model select { max-width: 190px; }
+.intro-field textarea { width: 100%; resize: vertical; }
+
+.intro-versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.intro-versions button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.intro-versions button:hover:not(:disabled) { border-color: rgba(255, 255, 255, 0.22); }
+.intro-versions button.on { border-color: var(--accent); background: rgba(255, 68, 88, 0.1); }
+.intro-versions .angle { font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.intro-versions button.on .angle { color: var(--accent); }
+.intro-versions .preview {
+  font-size: 12px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.intro-versions .onscreen { font-size: 12px; font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; }
+.intro-why { margin: 0 0 8px; }
+.intro-onscreen { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.intro-onscreen input { font-weight: 700; text-transform: uppercase; }
+.intro-cues summary { cursor: pointer; margin-bottom: 4px; }
+
+/* ElevenLabs voice picker */
+.eleven-picker { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.eleven-credits { font-size: 12px; color: var(--muted); }
+.eleven-credits b { color: var(--text); }
+.eleven-voices {
+  list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto;
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+}
+.eleven-voices li { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-top: 1px solid var(--line); }
+.eleven-voices li:first-child { border-top: none; }
+.eleven-voices li.on { background: rgba(255, 68, 88, 0.1); }
+.eleven-voices .pick {
+  flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; text-align: left;
+  background: none; border: none; padding: 2px 0; color: var(--text);
+}
+.eleven-voices .pick span { font-size: 11px; color: var(--muted); text-transform: capitalize; }
+.eleven-voices li.on .pick b { color: var(--accent); }
+
+/* Thumbnail dialog */
+.thumb-dialog { width: min(980px, 94vw); }
+.thumb-layout { display: grid; grid-template-columns: 1fr 300px; gap: 20px; align-items: start; }
+.thumb-controls { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.thumb-controls h4 { margin: 8px 0 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.thumb-frames { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.thumb-frames button {
+  position: relative; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden;
+  background: var(--bg); aspect-ratio: 9 / 16;
+}
+.thumb-frames button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb-frames button.on { border-color: var(--accent); }
+.thumb-frames .pick {
+  position: absolute; left: 4px; top: 4px; font-size: 10px; font-weight: 700; padding: 1px 5px;
+  border-radius: 4px; background: var(--accent); color: #fff;
+}
+.thumb-text { font-weight: 700; text-transform: uppercase; }
+.thumb-preview { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; }
+.thumb-preview img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); transition: opacity 0.15s; }
+.thumb-preview img.busy { opacity: 0.6; }
+.thumb-empty {
+  aspect-ratio: 9 / 16; border: 1px dashed var(--line); border-radius: 12px; display: grid; place-items: center;
+  color: var(--muted); font-size: 12px;
+}
+a.button { display: inline-block; padding: 7px 12px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px; }
+a.button.primary { background: var(--accent); color: #fff; }
+@media (max-width: 860px) { .thumb-layout { grid-template-columns: 1fr; } }

@@ -777,6 +777,10 @@ start_s: Seconds
 duration_s: number
 anchor_y: Unit
 style: TextStyle
+/**
+ * subtitles = drawn like the captions (their font, outline and highlight colour, no box; words in *asterisks* are highlighted). box = style as saved. Missing means box.
+ */
+look?: ("subtitles" | "box")
 })
 title_bar: (null | {
 text: string

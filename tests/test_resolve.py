@@ -313,3 +313,33 @@ def test_hook_title_and_watermark_are_project_overlays(example):
     tl = resolve(doc)
     kinds = [(o["kind"], o["start_s"], o["end_s"]) for o in tl["overlays"]]
     assert ("hook", 0, 2.5) in kinds and kinds[-1][0] == "watermark"
+
+
+def test_subtitle_hook_is_drawn_like_the_captions_without_a_box(example):
+    from shorts_studio.render.raster import draw
+    from shorts_studio.timeline.resolve import hook_words
+    doc = example("quick-short-13s")
+    doc["overlays"]["hook"]["text"] = "He lies down for *her*"
+    doc["overlays"]["hook"]["look"] = "subtitles"
+    tl = resolve(doc)
+    hook = next(o for o in tl["overlays"] if o["kind"] == "hook")
+    spec = tl["rasters"][hook["raster"]]
+    caps = doc["captions"]["style"]
+    assert spec["kind"] == "caption" and spec["style"]["box_color"] is None
+    assert spec["style"]["font_family"] == caps["text"]["font_family"]
+    assert spec["words"] == ["He", "lies", "down", "for", "her"] and spec["emphasis"] == [False] * 4 + [True]
+    assert spec["anchor_y"] == doc["overlays"]["hook"]["anchor_y"]
+
+    img, _ = draw(spec)
+    box = img.getbbox()
+    # No dark box: the drawn area has transparent pixels between the letters.
+    region = img.crop(box)
+    alphas = [px[3] for px in region.getdata()]
+    assert sum(a == 0 for a in alphas) > len(alphas) * 0.3
+
+    old = copy.deepcopy(doc)
+    old["overlays"]["hook"].pop("look")                       # saved before this option: keeps its box
+    assert resolve(old)["rasters"][next(o for o in resolve(old)["overlays"] if o["kind"] == "hook")["raster"]]["kind"] == "hook"
+
+    assert hook_words("*A REAL GENTLEMAN*") == (["A", "REAL", "GENTLEMAN"], [False, False, True])
+    assert hook_words("WAIT FOR THIS GUY")[1] == [True, False, False, False]

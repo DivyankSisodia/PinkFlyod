@@ -603,6 +603,39 @@ def _emph(word: str, keys: set[str]) -> bool:
     return bool(k) and (k in keys or any(ch.isdigit() for ch in k))
 
 
+HOOK_STOP = {"a", "an", "the", "to", "of", "for", "and", "in", "on", "is", "he", "she", "his", "her", "it", "this",
+             "that", "was", "with", "at", "by", "so", "you", "what", "why", "how", "for"}
+
+
+def hook_words(text: str) -> tuple[list[str], list[bool]]:
+    """Words and highlight flags for a subtitle-style hook. Words wrapped in *asterisks* are highlighted; when none
+    are (or the whole hook is wrapped), the longest word that isn't a filler word is."""
+    raw = text.split()
+    whole = len(raw) > 1 and raw[0].startswith("*") and raw[-1].endswith("*") and \
+        sum(w.count("*") for w in raw) == 2
+    marked = [not whole and w.startswith("*") and w.rstrip(".,!?").endswith("*") and len(w.strip("*")) > 0
+              for w in raw]
+    words = [w.replace("*", "") for w in raw]
+    keep = [i for i, w in enumerate(words) if w]
+    words, marked = [words[i] for i in keep], [marked[i] for i in keep]
+    if words and not any(marked):
+        candidates = [i for i, w in enumerate(words) if w.lower().strip(".,!?'") not in HOOK_STOP] or list(range(len(words)))
+        marked[max(candidates, key=lambda i: len(words[i].strip(".,!?")))] = True
+    return words, marked
+
+
+def _subtitle_hook(style: dict, hook: dict) -> dict:
+    """A raster spec that draws the hook with the caption renderer: the captions' font, outline and highlight colour,
+    slightly larger, without a box, at the hook's own height."""
+    words, flags = hook_words(hook["text"])
+    text = {**style["text"], "box_color": None,
+            "font_size_px": min(240, round(style["text"]["font_size_px"] * 1.15))}
+    return {"kind": "caption", "style": text, "preset": "bold" if style["preset"] == "boxed" else style["preset"],
+            "anchor_y": hook["anchor_y"], "active_color": None,
+            "emphasis_color": style["active_color"] or style["emphasis_color"] or "#FFE11A",
+            "words": words, "active": None, "emphasis": flags}
+
+
 def _project_overlays(c: _Ctx, title_bar: dict | None, title_h: int, total: float) -> list[dict]:
     ov = c.doc["overlays"]
     out = []
@@ -612,7 +645,10 @@ def _project_overlays(c: _Ctx, title_bar: dict | None, title_h: int, total: floa
         out.append({"kind": "title_bar", "raster": rid, "start_s": 0.0, "end_s": total})
     hook = ov["hook"]
     if hook and hook["start_s"] < total:
-        rid = c.raster({"kind": "hook", "text": hook["text"], "anchor_y": hook["anchor_y"], "style": hook["style"]})
+        if hook.get("look") == "subtitles":
+            rid = c.raster(_subtitle_hook(c.doc["captions"]["style"], hook))
+        else:
+            rid = c.raster({"kind": "hook", "text": hook["text"], "anchor_y": hook["anchor_y"], "style": hook["style"]})
         out.append({"kind": "hook", "raster": rid, "start_s": hook["start_s"],
                     "end_s": min(total, hook["start_s"] + hook["duration_s"])})
     wm = ov["watermark"]

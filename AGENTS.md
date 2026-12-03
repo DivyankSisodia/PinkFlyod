@@ -24,8 +24,8 @@ cd frontend && npx tsc --noEmit -p . && npx vitest run && npm run build   # back
 1. **Import** — `POST /api/urls/import` downloads the URL (yt-dlp) and creates a project whose scene covers the
    whole source video. Code: `media/importer.py`, `api_workflows.py`.
 2. **Draft** — `POST /api/projects/{id}/intro-draft` with `style: "hook" | "story"`. `intro.py` samples up to
-   16 frames (`narration_plan.MAX_FRAMES`) from the opening scene and sends them to the OpenCode Go model
-   (default `muse-spark-1.3-contributor`). The prompt and validator are in `narration_plan.py`. The model returns
+   16 frames (`narration_plan.MAX_FRAMES`) from the opening scene and sends them to the AI intro model
+   (default `claude-haiku-5-5`), once per version. The prompt and validator are in `narration_plan.py`. The model returns
    JSON `beats`: `role` (hook/story/close), `frame`, `visible_cue`, `line`, `emphasis`. Each beat's frame becomes
    its start time (`source_time_s`).
 3. **Voice** — `POST /api/projects/{id}/takes` with `beat_lines` and `draft_job_id`. `speech/story.py` voices each
@@ -81,13 +81,30 @@ line's window, measured duration, fit or overrun), `beat_fill` (lengthening atte
   3 days are left out of the timing and length stats. A slot or length needs `min_sample` Shorts to rank.
 - **When to post**: `growth.insights` ranks IST upload hours (with US Eastern time) and lengths across all tracked
   channels. No tool can see another channel's viewer countries.
-- **Hook and title coach** (`coach.py`, `POST /api/projects/{id}/coach`): runs on `OPENCODE_GO_COACH_MODEL`
-  (default `claude-haiku-5-5`), separate from the narration model. It sees frames, the voiceover and the
-  competitors' outliers and weakest Shorts, and returns scored hooks (spoken line and on-screen text), titles,
-  first-second advice and things to avoid.
+- **AI intro model and versions**: AI intro drafts run on `OPENCODE_GO_INTRO_MODEL` (default `claude-haiku-5-5`,
+  `providers.intro_config`), and the story voice job's line rewrites use the same model. The prompt
+  (`narration_plan.PSYCHOLOGY` + `prompt`) is written for viewer psychology: open a loop, tease the payoff, never
+  describe what the viewer can already see. `intro.draft` asks for one version per angle in `intro.ANGLES`
+  (anticipation, curiosity, the feeling) in parallel and returns them in `variants`, each with `on_screen` hook text
+  and `why`. The voice job takes `variant` to pick one. `narration_plan.parse` repairs role labels and emphasis
+  case instead of rejecting a draft. The creator's "What to add" note is an instruction, and
+  `growth.prompt_evidence` adds tracked competitors' hits and flops as a tone reference.
+- **ElevenLabs on a free plan**: Voice Library voices are left out of voice lists on free plans (the API refuses
+  them). `GET /api/elevenlabs/account` returns the plan, remaining credits and each model's credits per character
+  (Flash/Turbo 0.5, others 1; an estimate). The AI intro picker shows the cost before generating and blocks a
+  script that costs more than what's left. Voice previews play ElevenLabs' own `preview_url` samples, which cost no
+  credits.
 - **Compare voices** (`POST /api/projects/{id}/voice-audition`, `VoiceAudition.tsx`): up to 6 voices speak the
   scene's line through `takes.generate`, so keeping one reuses the cached take. "On video" applies the voice and
   take (one undo step) and asks the player to play from the scene start with the `studio:play-from` window event.
+
+- **Thumbnails** (`thumbnail.py`, routes in `api_growth.py`, `ThumbnailDialog.tsx`): 10 frames are rendered with
+  `render_frame` from a copy of the project with captions, hook, titles and scene texts turned off, saved under
+  `data/thumbnails/<project>/`. Very blurry frames are dropped, then the AI intro model picks a frame, a text
+  position and 3 short texts (without a key, the sharpest frame and the hook text are used). `compose` draws the
+  text with the caption renderer (*word* = highlight) and saves a 1080×1920 JPG under YouTube's 2 MB limit.
+- **Hook look**: `overlays.hook.look` is `subtitles` (drawn by the caption renderer, no box, key word highlighted)
+  or `box`. Missing means `box`, so older projects render as before; new hooks get `subtitles`.
 
 ## Known gaps
 

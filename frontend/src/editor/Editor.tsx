@@ -9,6 +9,7 @@ import { GameplayPicker } from "./GameplayPicker"
 import { Inspector } from "./Inspector"
 import { IntroDialog } from "./IntroDialog"
 import { UploadDetails } from "./UploadDetails"
+import { ThumbnailDialog } from "./ThumbnailDialog"
 import { LeftPanel } from "./LeftPanel"
 import { SceneStrip } from "./SceneStrip"
 import { TopBar } from "./TopBar"
@@ -20,6 +21,7 @@ export function Editor({ projectId }: { projectId: string }) {
   const [exporting, setExporting] = useState(false)
   const [introOpen, setIntroOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [thumbOpen, setThumbOpen] = useState(false)
   const [picking, setPicking] = useState<string | null>(null)
   const selected = useEditor((s) => s.selectedSceneId)
 
@@ -67,7 +69,7 @@ export function Editor({ projectId }: { projectId: string }) {
   if (!doc) return <div className="page-error">Opening…</div>
   return (
     <div className="editor">
-      <TopBar onExport={() => setExporting(true)} onUpload={() => setUploadOpen(true)} />
+      <TopBar onExport={() => setExporting(true)} onUpload={() => setUploadOpen(true)} onThumbnail={() => setThumbOpen(true)} />
       <LeftPanel onTrim={setTrim} />
       <main className="center"><Player projectId={projectId} /></main>
       <Inspector onTrim={setTrim} onPickGameplay={() => selected && setPicking(selected)} />
@@ -77,6 +79,7 @@ export function Editor({ projectId }: { projectId: string }) {
       {exporting && <ExportDialog onClose={() => setExporting(false)} />}
       {introOpen && <IntroDialog onClose={() => setIntroOpen(false)} />}
       {uploadOpen && <UploadDetails onClose={() => setUploadOpen(false)} />}
+      {thumbOpen && <ThumbnailDialog onClose={() => setThumbOpen(false)} />}
     </div>
   )
 }

@@ -114,7 +114,8 @@ def test_save_opencode_model_preserves_key_and_accepts_config_id(client):
 @needs_ffmpeg
 def test_timeline_intro_uses_video_frames_and_title_without_generating_audio(client, monkeypatch, landscape_silent):
     monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-go-key")
-    monkeypatch.setenv("OPENCODE_GO_MODEL", "test-vision-model")
+    monkeypatch.setenv("OPENCODE_GO_MODEL", "general-writer")
+    monkeypatch.setenv("OPENCODE_GO_INTRO_MODEL", "test-vision-model")
     requests = []
 
     def fake_json(provider, url, headers, payload=None):
@@ -137,8 +138,11 @@ def test_timeline_intro_uses_video_frames_and_title_without_generating_audio(cli
     assert job["result"]["script"] == "Wait until the colors change."
     assert job["result"]["opening_seconds"] == 3
     assert "Sampling the opening clip" in stages and "Intro ready for your review" in stages
-    payload, = requests
-    assert payload["model"] == "test-vision-model"
+    # Three versions are requested (one per angle); identical replies collapse into one version.
+    assert len(requests) == 3 and len(job["result"]["variants"]) == 1
+    assert len({r["messages"][0]["content"] for r in requests}) == 3
+    payload = requests[0]
+    assert payload["model"] == "test-vision-model" and job["result"]["model"] == "test-vision-model"
     prompt = payload["messages"][1]["content"]
     assert "Project title: Changing colors" in prompt[0]["text"]
     assert "Source title: " in prompt[0]["text"] and "A quick reveal" in prompt[0]["text"]
@@ -154,7 +158,7 @@ def test_timeline_intro_uses_video_frames_and_title_without_generating_audio(cli
 @needs_ffmpeg
 def test_timeline_intro_story_mode_samples_more_frames_and_uses_story_prompt(client, monkeypatch, landscape_silent):
     monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-go-key")
-    monkeypatch.setenv("OPENCODE_GO_MODEL", "test-vision-model")
+    monkeypatch.setenv("OPENCODE_GO_INTRO_MODEL", "test-vision-model")
     requests = []
 
     def fake_json(provider, url, headers, payload=None):
@@ -174,8 +178,8 @@ def test_timeline_intro_story_mode_samples_more_frames_and_uses_story_prompt(cli
     }))
     assert job["status"] == "done", job
     assert job["result"]["style"] == "story"
-    assert "Drafting the story with OpenCode Go" in stages
-    payload, = requests
+    assert "Writing 3 versions of the story with test-vision-model" in stages
+    payload = requests[0]
     system = payload["messages"][0]["content"]
     assert "closing line" in system
     prompt = payload["messages"][1]["content"]
@@ -291,7 +295,7 @@ def test_free_plan_library_voice_is_explained_not_called_a_credit_problem(client
 
     monkeypatch.setattr(providers, "_json", fake_json)
     names = {o["id"]: o["name"] for o in client.get("/api/providers/elevenlabs/options?kind=voices").json()["options"]}
-    assert names == {"lib-voice": "Titan (needs a paid ElevenLabs plan)", "default-voice": "Liam"}
+    assert names == {"default-voice": "Liam"}                  # library voices can't be used on a free plan
 
     body = json.dumps({"detail": {"type": "payment_required", "code": "paid_plan_required", "status": "payment_required",
                                   "message": "Free users cannot use library voices via the API."}}).encode()
@@ -366,9 +370,7 @@ def test_upload_details_text_from_a_chatty_model_is_parsed():
         _json_object("no json here")
 
 
-@pytest.mark.parametrize("patch", [
-    {"frame": 2}, {"frame": 0}, {"role": "story"}, {"emphasis": "absent"},
-])
+@pytest.mark.parametrize("patch", [{"frame": 2}, {"frame": 0}])
 def test_narration_plan_rejects_unusable_beats(patch):
     from shorts_studio.jobs import JobError
     from shorts_studio.narration_plan import parse
@@ -487,3 +489,94 @@ def test_story_line_that_leaves_dead_air_is_lengthened_once(settings, tmp_path, 
     assert lines == ["Look at him hang on that rim after the dunk.", "Bench laughs."]
     assert len(asked) == 1 and asked[0]["window_s"] == 4.0 and asked[0]["target_words"] > 1
     assert take["words"][-2][0] == "Bench" and take["words"][-2][1] >= 4.0
+
+
+@needs_ffmpeg
+def test_intro_offers_versions_with_notes_and_competitors_and_voices_the_chosen_one(client, settings, monkeypatch,
+                                                                                    landscape_silent):
+    from shorts_studio import growth
+    from shorts_studio.speech import story
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-go-key")
+    monkeypatch.setattr(providers, "go_image_format", lambda config: "image/jpeg")
+    growth.save(settings, {"channel_id": "UC" + "b" * 22, "title": "Rival", "handle": "", "subscribers": 1, "url": "",
+                           "total_shorts": 5, "fetched_at": "", "status": "complete", "note": "", "shorts": [
+                               {"id": f"v{i}", "title": "Raised Right ❤️" if i == 0 else f"Meh {i}",
+                                "views": 9000 if i == 0 else 1000, "likes": 0, "comments": 0, "duration_s": 20,
+                                "timestamp": 1_790_000_000 + i, "description": "", "tags": []} for i in range(5)]})
+    seen = []
+
+    def chat(config, instructions, content, session):
+        seen.append((config["OPENCODE_GO_MODEL"], instructions, content))
+        if "Lead with the feeling" in instructions:
+            return "not json"                                    # one version fails; the others still arrive
+        line = "Wait, why is he kneeling?" if "Use curiosity" in instructions else "Look at this kid."
+        return json.dumps({"beats": [{"role": "hook", "frame": 1, "visible_cue": "Boy", "line": line, "emphasis": ""},
+                                     {"role": "close", "frame": 3, "visible_cue": "Bow", "line": "Gentleman.",
+                                      "emphasis": ""}]})
+
+    monkeypatch.setattr(providers, "go_chat", chat)
+    project = client.post("/api/projects", json={"paths": [str(landscape_silent)], "title": "Band"}).json()["project"]
+    url = f"/api/projects/{project['id']}"
+    job, _ = wait(client, client.post(url + "/intro-draft", json={
+        "revision": project["revision"], "style": "story", "notes": "Mention he is only eight"}))
+    assert job["status"] == "done", job
+    draft = job["result"]
+    assert [v["angle"] for v in draft["variants"]] == ["Anticipation", "Curiosity"]
+    assert draft["script"] == "Look at this kid. Gentleman." and draft["model"] == "claude-haiku-5-5"
+    assert {m for m, _, _ in seen} == {"claude-haiku-5-5"}
+    text = seen[0][2][0]["text"]
+    assert "Mention he is only eight" in text and "hit 9.0×: Raised Right" in text
+
+    voiced = {}
+
+    def generate(settings_, config, ctx, body, chosen, speed, pid):
+        voiced["lines"] = [b["line"] for b in chosen["beats"]]
+        voiced["model"] = config["OPENCODE_GO_MODEL"]
+        return {"id": "t", "duration_s": 1.0, "text_sha256": "x", "words": [], "timing": "native"}, body.beat_lines
+
+    monkeypatch.setattr(story, "generate", generate)
+    lines = ["Wait, why is he kneeling?", "Gentleman."]
+    body = {"scene_id": draft["scene_id"], "text": " ".join(lines), "provider": "qwen", "voice_id": "ryan",
+            "beat_lines": lines, "draft_job_id": draft["draft_job_id"], "budget_s": 5, "variant": 1}
+    take_job, _ = wait(client, client.post(url + "/takes", json=body))
+    assert take_job["status"] == "done", take_job
+    assert voiced == {"lines": lines, "model": "claude-haiku-5-5"}
+    assert client.post(url + "/takes", json={**body, "variant": 4}).status_code == 422
+
+
+def test_narration_plan_accepts_json_wrapped_in_fences_or_prose():
+    from shorts_studio.narration_plan import parse
+    plan = json.dumps({"beats": [{"role": "hook", "frame": 1, "visible_cue": "Boy", "line": "Look.", "emphasis": ""}]})
+    for raw in (f"```json\n{plan}\n```", f"Here you go:\n{plan}"):
+        assert parse(raw, "hook", [0.2])[1] == "Look."
+
+
+def test_elevenlabs_account_reports_credits_and_model_rates(client, monkeypatch):
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "fake-eleven-key")
+
+    def fake_json(provider, url, headers, payload=None):
+        if url.endswith("/v1/user/subscription"):
+            return {"tier": "free", "character_count": 2325, "character_limit": 10000,
+                    "next_character_count_reset_unix": 1798304283}
+        if url.endswith("/v1/models"):
+            return [{"model_id": "eleven_multilingual_v2", "name": "Multilingual v2", "can_do_text_to_speech": True},
+                    {"model_id": "eleven_flash_v2_5", "name": "Flash v2.5", "can_do_text_to_speech": True}]
+        raise AssertionError(url)
+
+    monkeypatch.setattr(providers, "_json", fake_json)
+    r = client.get("/api/elevenlabs/account").json()
+    assert (r["tier"], r["remaining"], r["limit"]) == ("free", 7675, 10000)
+    assert {m["id"]: m["credits_per_char"] for m in r["models"]} == {"eleven_multilingual_v2": 1.0, "eleven_flash_v2_5": 0.5}
+
+
+def test_narration_plan_repairs_roles_and_emphasis_instead_of_rejecting():
+    from shorts_studio.narration_plan import parse
+    beats = [{"role": "hook", "frame": 1, "visible_cue": "a", "line": "Why is he lying down mid-show?", "emphasis": "Mid-Show"},
+             {"role": "story", "frame": 2, "visible_cue": "b", "line": "He spots a problem.", "emphasis": "nothing"},
+             {"role": "close", "frame": 3, "visible_cue": "c", "line": "So she can perform.", "emphasis": "perform"},
+             {"role": "close", "frame": 4, "visible_cue": "d", "line": "Real gentleman.", "emphasis": "gentleman"}]
+    out, script = parse(json.dumps({"beats": beats}), "story", [0, 1, 2, 3])
+    assert [b["role"] for b in out] == ["hook", "story", "story", "close"]
+    assert [b["emphasis"] for b in out] == ["mid-show", "", "perform", "gentleman"]
+    hook, _ = parse(json.dumps({"beats": beats}), "hook", [0, 1, 2, 3])
+    assert len(hook) == 1 and hook[0]["role"] == "hook"

@@ -265,6 +265,15 @@ export function ProjectSection() {
         <TextField value={doc.overlays.hook?.text ?? ""} label="Opening hook" placeholder="Opening hook (first seconds)"
           testid="hook" maxLength={80} onCommit={(v) => apply((d) => ops.setHook(d, v))} />
         {doc.overlays.hook && (
+          <div className="subgroup">
+            <Choice label="Hook look" testid="hook-look" value={doc.overlays.hook.look ?? "box"}
+              options={[{ value: "subtitles", label: "Like subtitles" }, { value: "box", label: "Dark box" }] as const}
+              onChange={(v) => apply((d) => ops.setHookLook(d, v))} />
+            {(doc.overlays.hook.look ?? "box") === "subtitles" &&
+              <div className="hint">Uses the caption style. Wrap a word in *asterisks* to highlight it; otherwise the key word is.</div>}
+          </div>
+        )}
+        {doc.overlays.hook && (
           <Slider label="Hook for" value={doc.overlays.hook.duration_s} min={0.5} max={6} step={0.1} fmt={secFmt}
             onChange={(v) => apply((d) => ops.setHook(d, doc.overlays.hook!.text, v))} />
         )}

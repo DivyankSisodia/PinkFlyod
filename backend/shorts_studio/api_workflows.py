@@ -38,6 +38,7 @@ class IntroRequest(BaseModel):
     revision: int = Field(ge=1)
     notes: str = Field(default="", max_length=500)
     style: Literal["hook", "story"] = "hook"
+    variants: int = Field(default=intro.MAX_VARIANTS, ge=1, le=intro.MAX_VARIANTS)
 
 
 def _import_urls(settings: Settings, db: Database, jobs: JobManager, store: ProjectStore, ctx: JobContext,
@@ -210,9 +211,10 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             intro.opening_clip(loaded.doc)
         except JobError as error:
             raise HTTPException(422, str(error)) from None
-        config = ai.read()
-        if not config.get("OPENCODE_GO_API_KEY") or not config.get("OPENCODE_GO_MODEL"):
-            raise HTTPException(422, "Save an OpenCode Go API key and writing model in AI settings first.")
-        job_id = jobs.submit("intro_draft", lambda ctx: intro.draft(settings, config, loaded.doc, body.notes, ctx, style=body.style),
+        config = providers.intro_config(ai.read())
+        if not config.get("OPENCODE_GO_API_KEY"):
+            raise HTTPException(422, "Save an OpenCode Go API key in AI settings first.")
+        job_id = jobs.submit("intro_draft", lambda ctx: intro.draft(settings, config, loaded.doc, body.notes, ctx,
+                                                                    style=body.style, variants=body.variants),
                              project_id=project_id, pool="media")
         return {"job_id": job_id}

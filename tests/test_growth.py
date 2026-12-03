@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import time
 from datetime import datetime, timezone
@@ -8,7 +9,7 @@ import pytest
 from conftest import needs_ffmpeg, wait_for_job
 from fastapi.testclient import TestClient
 
-from shorts_studio import growth, providers
+from shorts_studio import growth
 from shorts_studio.app import create_app
 from shorts_studio.speech import takes
 
@@ -129,50 +130,18 @@ def test_fetch_keeps_what_it_read_when_youtube_asks_for_a_sign_in(settings, monk
     assert len(saved["shorts"]) == 3 and saved["total_shorts"] == 12
 
 
-@needs_ffmpeg
-def test_coach_uses_its_own_model_and_competitor_evidence(client, settings, monkeypatch, landscape_silent):
-    monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-go-key")
-    monkeypatch.setenv("OPENCODE_GO_MODEL", "writer-model")
-    growth.save(settings, channel([short(i, 1_000 * (9 if i == 0 else 1), ist(1 + i, 18),
-                                         title="This Boy Was Raised Right ❤️" if i == 0 else None) for i in range(6)]))
-    seen = []
-
-    def fake_json(provider, url, headers, payload=None):
-        if url.endswith("/v1/models"):
-            return {"data": [{"id": "claude-haiku-5-5", "modalities": {"input": ["text", "image/jpeg"]}}]}
-        seen.append(payload)
-        return {"choices": [{"message": {"content": "```json\n" + json.dumps({
-            "payoff": "Warmth when the bands line up.",
-            "hooks": [{"spoken": "Watch the stripes", "on_screen": "WAIT FOR IT", "trigger": "anticipation",
-                       "why": "open loop", "score": 6},
-                      {"spoken": "Nobody expected this line to move", "on_screen": "IT MOVES", "trigger": "made-up",
-                       "why": "surprise", "score": "9"}],
-            "titles": [{"text": "These Stripes Were Raised Right ❤️", "why": "matches outlier"}, "Wait For The Line ❤️",
-                       {"text": "these stripes were raised right ❤️"}],
-            "first_second": "Start on the marker.", "avoid": ["slow start"]}) + "\n```"}}]}
-
-    monkeypatch.setattr(providers, "_json", fake_json)
-    project = client.post("/api/projects", json={"paths": [str(landscape_silent)], "title": "Bands"}).json()["project"]
-    url = f"/api/projects/{project['id']}/coach"
-    assert client.post(url, json={"revision": 99}).status_code == 409
-    job = wait(client, client.post(url, json={"revision": project["revision"], "notes": "kids love it"}))
-    assert job["status"] == "done", job
-    r = job["result"]
-    (payload,) = seen
-    assert payload["model"] == "claude-haiku-5-5"                     # not the narration model
-    parts = payload["messages"][1]["content"]
-    evidence = parts[-1]["text"]
-    assert "9.0×  This Boy Was Raised Right" in evidence and "Competitor: Mindova" in evidence
-    assert sum(p["type"] == "image_url" for p in parts) == r["frames_used"] >= 1
-    assert [h["score"] for h in r["hooks"]] == [9, 6] and r["hooks"][0]["trigger"] == "curiosity"
-    assert [t["text"] for t in r["titles"]] == ["These Stripes Were Raised Right ❤️", "Wait For The Line ❤️"]
-    assert r["competitors"] == ["Mindova"] and r["model"] == "claude-haiku-5-5"
+def test_intro_model_is_a_saved_setting(client):
+    assert client.get("/api/providers").json()["intro_model"] == "claude-haiku-5-5"
+    assert client.put("/api/providers", json={"intro_model": "opencode-go/kimi-k3.1-pro"}).json()["intro_model"] == "kimi-k3.1-pro"
+    assert client.put("/api/providers", json={"intro_model": "bad model!"}).status_code == 422
 
 
-def test_coach_model_is_a_saved_setting(client):
-    assert client.get("/api/providers").json()["coach_model"] == "claude-haiku-5-5"
-    assert client.put("/api/providers", json={"coach_model": "opencode-go/kimi-k3.1-pro"}).json()["coach_model"] == "kimi-k3.1-pro"
-    assert client.put("/api/providers", json={"coach_model": "bad model!"}).status_code == 422
+def test_prompt_evidence_lists_hits_and_flops():
+    rows = [short(i, 1_000 * (9 if i == 0 else 1), ist(1 + i, 18), title="Raised Right ❤️" if i == 0 else None)
+            for i in range(6)]
+    text = growth.prompt_evidence([channel(rows)])
+    assert "Mindova: 6 Shorts" in text and "hit 9.0×: Raised Right ❤️" in text and "flop 1.00×" in text
+    assert growth.prompt_evidence([]) == ""
 
 
 @needs_ffmpeg
@@ -202,3 +171,64 @@ def test_voice_audition_reports_each_voice_and_reuses_the_take_cache(client, mon
     assert client.post(url, json=too_many).status_code == 422
     failing = {"text": "x", "candidates": [{"provider": "qwen", "voice_id": "broken"}]}
     assert wait(client, client.post(url, json=failing))["status"] == "failed"
+
+
+@needs_ffmpeg
+def test_thumbnail_ideas_pick_a_frame_and_compose_a_jpg_under_two_megabytes(client, settings, monkeypatch,
+                                                                          landscape_silent):
+    from PIL import Image
+    from shorts_studio import providers
+    monkeypatch.setenv("OPENCODE_GO_API_KEY", "test-go-key")
+    seen = []
+
+    def chat(config, instructions, content, session):
+        seen.append((config["OPENCODE_GO_MODEL"], [p for p in content if p["type"] == "image_url"]))
+        return 'Sure: {"frame": 3, "position": "bottom", "texts": ["HE DID *WHAT*?", "WAIT FOR IT"], "why": "clear"}'
+
+    monkeypatch.setattr(providers, "go_chat", chat)
+    project = client.post("/api/projects", json={"paths": [str(landscape_silent)], "title": "Bands"}).json()["project"]
+    project["overlays"]["hook"] = {"text": "HOOK", "start_s": 0, "duration_s": 2, "anchor_y": 0.1, "look": "box",
+                                   "style": {"font_family": "Anton", "font_size_px": 88, "color": "#FFFFFF",
+                                             "stroke_color": "#000000", "stroke_px": 6, "box_color": "#000000B3",
+                                             "uppercase": True}}
+    url = f"/api/projects/{project['id']}"
+    rev = client.put(url, json={"project": project, "base_revision": project["revision"]}).json()["revision"]
+    assert client.post(url + "/thumbnail/ideas", json={"revision": 99}).status_code == 409
+    job = wait(client, client.post(url + "/thumbnail/ideas", json={"revision": rev}))
+    assert job["status"] == "done", job
+    r = job["result"]
+    assert len(r["frames"]) == 10 and r["pick"] == 3 and r["position"] == "bottom"
+    assert r["texts"] == ["HE DID *WHAT*?", "WAIT FOR IT"] and r["model"] == "claude-haiku-5-5"
+    (model, images), = seen
+    assert model == "claude-haiku-5-5" and 1 <= len(images) <= 10
+    frame = client.get(f"/api/thumbnails/{project['id']}/{r['frames'][2]['name']}")
+    assert frame.status_code == 200
+    with Image.open(io.BytesIO(frame.content)) as clean:
+        assert clean.size == (1080, 1920)
+        # The hook (a dark box at the top) is left off the candidate frames.
+        top = clean.convert("RGB").crop((300, 150, 780, 300)).resize((1, 1)).getpixel((0, 0))
+        assert sum(top) > 120
+
+    made = client.post(url + "/thumbnail", json={"frame": r["frames"][2]["name"], "text": "HE DID *WHAT*?",
+                                                "position": "bottom"}).json()
+    assert made["bytes"] <= 2 * 1024 * 1024 and made["url"].endswith(".jpg")
+    jpg = client.get(made["url"] + "?download=true")
+    assert "attachment" in jpg.headers["content-disposition"]
+    with Image.open(io.BytesIO(jpg.content)) as img:
+        assert img.format == "JPEG" and img.size == (1080, 1920)
+        rgb = img.convert("RGB")
+        yellow = sum(1 for p in rgb.crop((0, 1300, 1080, 1800)).getdata() if p[0] > 200 and p[1] > 190 and p[2] < 90)
+        assert yellow > 500                                    # the highlighted word, in the captions' colour
+    assert client.post(url + "/thumbnail", json={"frame": "../../etc/passwd", "text": "x"}).status_code == 422
+    assert client.get(f"/api/thumbnails/{project['id']}/..%2Fproject.json").status_code == 404
+
+
+@needs_ffmpeg
+def test_thumbnail_ideas_work_without_an_opencode_key(client, monkeypatch, landscape_silent):
+    monkeypatch.delenv("OPENCODE_GO_API_KEY", raising=False)
+    project = client.post("/api/projects", json={"paths": [str(landscape_silent)], "title": "Bands"}).json()["project"]
+    job = wait(client, client.post(f"/api/projects/{project['id']}/thumbnail/ideas", json={"revision": project["revision"]}))
+    assert job["status"] == "done", job
+    r = job["result"]
+    assert r["model"] is None and r["texts"] == ["BANDS"]
+    assert max(r["frames"], key=lambda f: f["sharpness"])["index"] == r["pick"]

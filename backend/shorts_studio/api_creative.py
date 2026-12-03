@@ -52,6 +52,7 @@ class TakeBody(BaseModel):
     budget_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     beat_lines: list[str] | None = Field(default=None, min_length=1, max_length=MAX_BEATS)
     draft_job_id: str | None = Field(default=None, max_length=80)
+    variant: int = Field(default=0, ge=0, le=5)          # which of the draft's versions the lines come from
 
 
 class SpeedTakeBody(BaseModel):
@@ -211,14 +212,28 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             except providers.ProviderError as error:
                 raise HTTPException(422, str(error)) from None
             return {"provider": provider, "online": True,
-                    "voices": [{**entry, "locale": "", "gender": ""} for entry in entries]}
+                    "voices": [{**entry, "locale": entry.get("accent", "")} for entry in entries]}
         raise HTTPException(400, "Unknown voice provider.")
+
+    @app.get("/api/elevenlabs/account")
+    async def elevenlabs_account():
+        key = ai.read()["ELEVENLABS_API_KEY"]
+        if not key:
+            raise HTTPException(422, "Save an ElevenLabs API key in AI settings first.")
+        try:
+            info = await asyncio.to_thread(providers.account, key)
+            models = await asyncio.to_thread(ai.options, "elevenlabs", "models")
+        except providers.ProviderError as error:
+            raise HTTPException(422, str(error)) from None
+        return {**info, "models": [{**m, "credits_per_char": providers.credits_per_char(m["id"])} for m in models]}
 
     @app.post("/api/projects/{pid}/takes")
     def generate_take(pid: str, body: TakeBody):
         doc = load(pid).doc
         # Story drafts also need the OpenCode settings, which rewrite a line that runs past its cue.
         config = ai.read() if body.provider == "elevenlabs" or body.beat_lines is not None else None
+        if body.beat_lines is not None and config:
+            config = providers.intro_config(config)          # line rewrites use the same model as the draft
         draft = None
         speed = 1.0
         if body.beat_lines is not None:
@@ -227,6 +242,11 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
                     or job["project_id"] != pid or not config or body.budget_s is None):
                 raise HTTPException(422, "Choose a completed narration draft for this project.")
             draft = job["result"]
+            if body.variant:
+                versions = draft.get("variants") or []
+                if body.variant >= len(versions):
+                    raise HTTPException(422, "That version isn't in this draft. Draft again.")
+                draft = {**draft, "beats": versions[body.variant]["beats"], "script": versions[body.variant]["script"]}
             scene = next((s for s in doc["scenes"] if s["enabled"]), None)
             primary = scene["layers"]["primary"] if scene else {}
             segment = doc["segments"].get(primary.get("segment_id"), {})

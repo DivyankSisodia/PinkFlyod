@@ -333,3 +333,18 @@ def insights(channels: list[dict]) -> dict:
         "outliers": [{"id": r["id"], "title": r["title"], "channel": r["channel"], "views": r["views"],
                       "lift": round(r["lift"], 2), "duration_s": r["duration_s"]} for r in outliers],
     }
+
+
+def prompt_evidence(channels: list[dict], limit: int = 8) -> str:
+    """A compact text summary of what the tracked competitors' Shorts did, for a writing model to learn tone from:
+    each channel's biggest outliers and weakest Shorts by lift, and their title habits. '' when nothing is tracked."""
+    lines = []
+    for c in channels[:4]:
+        a = analyze(c.get("shorts", []))
+        if not a.get("count"):
+            continue
+        lines.append(f"{c.get('title')}: {a['count']} Shorts, median {a['median_views']:,.0f} views, titles about "
+                     f"{a['title_median_words']:.0f} words.")
+        lines += [f"  hit {o['lift']:.1f}×: {o['title']}" for o in a["outliers"][:limit]]
+        lines += [f"  flop {o['lift']:.2f}×: {o['title']}" for o in a["weakest"][:3]]
+    return "\n".join(lines)

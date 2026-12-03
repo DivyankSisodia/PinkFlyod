@@ -7,7 +7,7 @@ const LABEL: Record<SaveState, string> = {
   conflict: "Changed in another tab", readonly: "Read-only",
 }
 
-export function TopBar({ onExport, onUpload }: { onExport: () => void; onUpload: () => void }) {
+export function TopBar({ onExport, onUpload, onThumbnail }: { onExport: () => void; onUpload: () => void; onThumbnail: () => void }) {
   const doc = useEditor((s) => s.doc)!
   const saveState = useEditor((s) => s.saveState)
   const saveError = useEditor((s) => s.saveError)
@@ -36,6 +36,8 @@ export function TopBar({ onExport, onUpload }: { onExport: () => void; onUpload:
         {warnings > 0 && <span className="badge warn">{warnings} note{warnings > 1 ? "s" : ""}</span>}
       </span>
       <a href="#/activity" className="back" target="_blank" rel="noopener" title="Open job activity in a new tab">Activity</a>
+      <button onClick={onThumbnail} disabled={saveState === "readonly"} data-testid="thumbnail"
+        title="Make a thumbnail from your edit">Thumbnail</button>
       <button onClick={onUpload} disabled={saveState === "readonly"} data-testid="upload-details"
         title="Title, description and YouTube tags">Upload details</button>
       <button className="primary" onClick={onExport} disabled={saveState === "readonly"} data-testid="export">Export MP4</button>

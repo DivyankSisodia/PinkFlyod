@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from "react"
-import { api, takeUrl, type ProviderSettings } from "../api"
+import { api, takeUrl, type ProviderOption, type ProviderSettings } from "../api"
 import { waitJob } from "../events"
 import * as ops from "../model/ops"
 import type { Project, Take, VoiceOption } from "../model/types"
 import { useEditor } from "../state/editor"
 import { loadVoices } from "../state/narration"
 import { Thumb } from "../ui/Thumb"
+import { ElevenVoicePicker, type ElevenChoice } from "./ElevenVoicePicker"
 
+type Beat = { line: string; visible_cue: string; source_time_s: number; role: string }
+type Version = { angle: string; beats?: Beat[]; script: string; on_screen?: string; why?: string }
 type IntroDraft = {
-  beats?: { line: string; visible_cue: string; source_time_s: number; role: string }[]
+  beats?: Beat[]; variants?: Version[]
   budget_s?: number; draft_job_id?: string
   script: string; style?: "hook" | "story"; scene_id: string; segment_id: string; source_id: string; in_s: number; out_s: number; model: string
 }
@@ -52,6 +55,31 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
   const [speaker, setSpeaker] = useState("ryan")
   const [speakers, setSpeakers] = useState<VoiceOption[]>([])
   const [localReady, setLocalReady] = useState(true)
+  const [variant, setVariant] = useState(0)
+  const [eleven, setEleven] = useState<ElevenChoice>({ voice_id: "", model_id: "" })
+  const [elevenCost, setElevenCost] = useState<{ cost: number; remaining: number } | null>(null)
+  const [onScreen, setOnScreen] = useState("")
+  const [showOnScreen, setShowOnScreen] = useState(true)
+  const [models, setModels] = useState<ProviderOption[]>([])
+  const versions: Version[] = draft ? (draft.variants?.length ? draft.variants
+    : [{ angle: "Draft", beats: draft.beats, script: draft.script }]) : []
+  const chosen = versions[Math.min(variant, Math.max(0, versions.length - 1))]
+  const linesOf = (v: Version) => v.beats?.map((b) => b.line).join("\n") ?? v.script
+
+  function pickVersion(i: number) {
+    setVariant(i)
+    setScript(linesOf(versions[i]))
+    setOnScreen(versions[i].on_screen ?? "")
+    setResult(null)
+  }
+
+  async function loadModels() {
+    try { setModels((await api.providerOptions("opencode")).options) } catch (e) { setError((e as Error).message) }
+  }
+
+  async function chooseModel(id: string) {
+    try { setSettings(await api.updateProviders({ intro_model: id })) } catch (e) { setError((e as Error).message) }
+  }
 
   useEffect(() => {
     let active = true
@@ -72,7 +100,11 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let active = true
     function loadSettings() {
-      void api.providers().then((value) => { if (active) setSettings(value) }).catch((reason) => {
+      void api.providers().then((value) => {
+        if (!active) return
+        setSettings(value)
+        setEleven((cur) => cur.voice_id ? cur : { voice_id: value.elevenlabs_voice, model_id: value.elevenlabs_model })
+      }).catch((reason) => {
         if (active) setError((reason as Error).message)
       })
     }
@@ -92,6 +124,8 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
       if (active && match?.result) {
         const previous = match.result as IntroDraft
         setDraft(previous)
+        setVariant(0)
+        setOnScreen((previous).variants?.[0]?.on_screen ?? "")
         setScript(previous.beats?.map(b => b.line).join("\n") ?? previous.script)
         if (previous.style === "hook" || previous.style === "story") setStyle(previous.style)
       }
@@ -113,6 +147,8 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
       const latest = useEditor.getState()
       const next = await runJob<IntroDraft>(() => api.draftIntro(doc.id, latest.baseRevision, notes, style))
       setDraft(next)
+      setVariant(0)
+      setOnScreen((next).variants?.[0]?.on_screen ?? "")
       setScript(next.beats?.map(b => b.line).join("\n") ?? next.script)
       setResult(null)
     } catch (reason) { setError((reason as Error).message) }
@@ -120,8 +156,8 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function addVoiceover() {
-    if (!opening || !draft || !settings || !script.trim()) return
-    const beatLines = draft.beats ? script.split("\n").map(line => line.trim()) : undefined
+    if (!opening || !draft || !chosen || !settings || !script.trim()) return
+    const beatLines = chosen.beats ? script.split("\n").map(line => line.trim()) : undefined
     const approved = beatLines?.join(" ") ?? script.trim()
     setError("")
     setResult(null)
@@ -129,8 +165,9 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
     try {
       const { take, script: spoken, beat_lines } = await runJob<{ take: Take; script: string; beat_lines?: string[] }>(() => api.generateTake(doc.id, {
         scene_id: opening.scene.id, text: approved, provider: voiceEngine,
-        voice_id: voiceEngine === "qwen" ? speaker : settings.elevenlabs_voice,
-        model_id: voiceEngine === "qwen" ? undefined : settings.elevenlabs_model, rate_pct: 0, beat_lines: beatLines, draft_job_id: draft.draft_job_id,
+        voice_id: voiceEngine === "qwen" ? speaker : eleven.voice_id,
+        model_id: voiceEngine === "qwen" ? undefined : eleven.model_id, rate_pct: 0, beat_lines: beatLines, draft_job_id: draft.draft_job_id,
+        variant: draft.variants?.length ? variant : undefined,
         budget_s: Math.min(ops.openingVoiceRoom(doc, opening.scene.id), draft.budget_s ?? Infinity, openingSeconds,
           draft.style === "hook" ? 4 : Infinity),
       }))
@@ -149,7 +186,11 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
       }
       apply((project) => {
         ops.addOpeningVoice(project, current.scene.id, spoken ?? approved, take,
-          draft.beats ? openingSeconds : seconds, duck && current.source.fingerprint.has_audio)
+          chosen.beats ? openingSeconds : seconds, duck && current.source.fingerprint.has_audio)
+        if (showOnScreen && onScreen.trim()) {
+          ops.setHook(project, onScreen.trim())
+          ops.setHookLook(project, "subtitles")
+        }
         if (captionVoice) {
           ops.setCaptions(project, { enabled: true })
           ops.setCaptionMode(project, current.scene.id, "narration_words")
@@ -175,9 +216,10 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const canDraft = settings?.opencode_configured && settings.opencode_model
+  const canDraft = settings?.opencode_configured
   const engineName = voiceEngine === "qwen" ? "the local voice" : "ElevenLabs"
-  const canVoice = voiceEngine === "qwen" ? localReady : settings?.elevenlabs_configured && settings.elevenlabs_voice
+  const canVoice = voiceEngine === "qwen" ? localReady
+    : !!settings?.elevenlabs_configured && !!eleven.voice_id && !!eleven.model_id && !!elevenCost && elevenCost.cost <= elevenCost.remaining
   return (
     <dialog ref={dialogRef} className="modal-box intro-dialog" aria-labelledby="intro-title" data-testid="intro-dialog"
       onCancel={(event) => { event.preventDefault(); if (!progress) onClose() }}>
@@ -190,8 +232,9 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
         </div>
         <p className="hint">
           {style === "story"
-            ? "OpenCode Go samples frames across the whole clip and writes a beat-by-beat story narration (setup → build-up → payoff)."
-            : "OpenCode Go writes a hook grounded in the sampled frames. The generated voice must fit within four seconds and the available clip length."}
+            ? "Samples frames across the whole clip and writes three versions of a story that builds to the payoff, each with a different pull: anticipation, curiosity, or the feeling it shows."
+            : "Writes three hooks that open a loop the viewer wants closed: anticipation, curiosity, or the feeling it shows. The voice must fit within four seconds."}
+          {" "}Your tracked competitors' hits and flops are used as a tone reference.
         </p>
         <div className="intro-field">
           <span>Narration style</span>
@@ -206,26 +249,52 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         </div>
-        <label className="intro-field">Context for the {style === "story" ? "story" : "hook"} (optional)
-          <input type="text" value={notes} maxLength={500} disabled={!!progress} onChange={(e) => setNotes(e.target.value)} />
+        <label className="intro-field">What to add in the voiceover (optional)
+          <textarea rows={3} value={notes} maxLength={500} disabled={!!progress} data-testid="intro-notes"
+            placeholder={"Facts the frames can't show, what to stress, or the tone. For example:\nHe's only 8. Stress that nobody asked him to. End on \"raised right\"."}
+            onChange={(e) => setNotes(e.target.value)} />
         </label>
         <div className="row intro-actions">
-          <button className={draft ? "" : "primary"} onClick={() => void makeDraft()} disabled={!canDraft || !!progress || restoring}>
-            {draft ? "Draft again with OpenCode" : "Draft with OpenCode"}
+          <button className={draft ? "" : "primary"} onClick={() => void makeDraft()} disabled={!canDraft || !!progress || restoring}
+            data-testid="intro-draft">
+            {draft ? "Write 3 new versions" : "Write 3 versions"}
           </button>
-          {canDraft && <span className="hint">{settings.opencode_model}</span>}
+          {canDraft && settings && <label className="intro-model">Model
+            <select value={settings.intro_model} disabled={!!progress} data-testid="intro-model"
+              onFocus={() => { if (!models.length) void loadModels() }} onChange={(e) => void chooseModel(e.target.value)}>
+              {!models.some((m) => m.id === settings.intro_model) && <option value={settings.intro_model}>{settings.intro_model}</option>}
+              {models.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          </label>}
           {settings && !canDraft && <a href="#/settings" target="_blank" rel="noopener">Set up OpenCode Go</a>}
         </div>
         {draft && <section className="intro-review" aria-labelledby="intro-review-heading">
-          <h3 id="intro-review-heading">Review the script</h3>
-          {draft.beats && <div className="hint">
-            {draft.beats.map((beat, i) => <div key={i}>Line {i + 1} · {beat.role} · source {beat.source_time_s.toFixed(2)} s · {beat.visible_cue}</div>)}
-            Keep one line per cue. An overlong line gets one automatic rewrite and voice retry.
+          <h3 id="intro-review-heading">Pick a version</h3>
+          {versions.length > 1 && <div className="intro-versions" role="radiogroup" aria-label="Script versions" data-testid="intro-versions">
+            {versions.map((v, i) => (
+              <button key={i} type="button" role="radio" aria-checked={i === variant} className={i === variant ? "on" : ""}
+                disabled={!!progress} data-testid="intro-version" onClick={() => pickVersion(i)}>
+                <span className="angle">{v.angle}</span>
+                {v.on_screen && <span className="onscreen">{v.on_screen}</span>}
+                <span className="preview">{v.script}</span>
+              </button>
+            ))}
           </div>}
+          {chosen?.why && <p className="hint intro-why" data-testid="intro-why"><b>Why it works:</b> {chosen.why}</p>}
+          <div className="intro-onscreen">
+            <label className="check"><input type="checkbox" checked={showOnScreen} disabled={!!progress}
+              onChange={(e) => setShowOnScreen(e.target.checked)} /> Show text on screen for the first 2 seconds</label>
+            {showOnScreen && <input type="text" value={onScreen} maxLength={80} disabled={!!progress} data-testid="intro-onscreen"
+              placeholder="HE LAYS DOWN FOR HER" onChange={(e) => setOnScreen(e.target.value)} />}
+          </div>
+          {chosen?.beats && <details className="hint intro-cues"><summary>Where each line starts</summary>
+            {chosen.beats.map((beat, i) => <div key={i}>Line {i + 1} · {beat.role} · source {beat.source_time_s.toFixed(2)} s · {beat.visible_cue}</div>)}
+            Keep one line per cue. An overlong line gets one automatic rewrite and voice retry.
+          </details>}
           <label className="intro-field">Voiceover text
             <textarea rows={5} maxLength={600} value={script} onChange={(e) => setScript(e.target.value)} disabled={!!progress} />
           </label>
-          {script.split("\n").join(" ") !== draft.script && <details className="intro-original"><summary>Original OpenCode draft</summary><p>{draft.script}</p></details>}
+          {chosen && script.split("\n").join(" ") !== chosen.script && <details className="intro-original"><summary>Original version</summary><p>{chosen.script}</p></details>}
           <label className="check"><input type="checkbox" checked={captionVoice}
             onChange={(e) => setCaptionVoice(e.target.checked)} disabled={!!progress} /> Add word-timed subtitles for this voiceover</label>
           {opening.source.fingerprint.has_audio && <label className="check"><input type="checkbox" checked={duck}
@@ -245,6 +314,8 @@ export function IntroDialog({ onClose }: { onClose: () => void }) {
               </select>
             </label>}
           </div>
+          {voiceEngine === "elevenlabs" && settings?.elevenlabs_configured && <ElevenVoicePicker text={script}
+            value={eleven} onChange={setEleven} retries={!!chosen?.beats} onCost={setElevenCost} disabled={!!progress} />}
           {voiceEngine === "qwen" && <div className="hint">
             {localReady ? "Runs on this Mac. The first take downloads and loads the model, which can take a few minutes."
               : "The local voice isn't installed. Run: .venv/bin/python -m pip install -e '.[local-voice]'"}

@@ -879,7 +879,8 @@
                 "start_s": { "$ref": "#/$defs/seconds" },
                 "duration_s": { "type": "number", "minimum": 0.3, "maximum": 10 },
                 "anchor_y": { "$ref": "#/$defs/unit" },
-                "style": { "$ref": "#/$defs/textStyle" }
+                "style": { "$ref": "#/$defs/textStyle" },
+                "look": { "enum": ["subtitles", "box"], "description": "subtitles = drawn like the captions (their font, outline and highlight colour, no box; words in *asterisks* are highlighted). box = style as saved. Missing means box." }
               }
             }
           ]

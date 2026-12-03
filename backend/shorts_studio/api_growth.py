@@ -1,12 +1,15 @@
-"""Routes for competitor research, upload timing, the hook and title coach, and voice auditions."""
+"""Routes for competitor research, upload timing, voice auditions and thumbnails."""
 from __future__ import annotations
 
 from typing import Literal
 
+import asyncio
+
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import coach, growth, providers
+from . import growth, providers, thumbnail
 from .config import Settings
 from .db import Database
 from .jobs import JobContext, JobError, JobManager
@@ -21,9 +24,15 @@ class CompetitorBody(BaseModel):
     limit: int = Field(default=growth.DEFAULT_LIMIT, ge=5, le=growth.MAX_LIMIT)
 
 
-class CoachBody(BaseModel):
+class ThumbIdeasBody(BaseModel):
     revision: int
-    notes: str = Field(default="", max_length=2000)
+
+
+class ThumbBody(BaseModel):
+    frame: str = Field(min_length=1, max_length=80)
+    text: str = Field(default="", max_length=60)
+    position: Literal["top", "middle", "bottom"] = "top"
+    size: float = Field(default=1.0, ge=0.5, le=1.6)
 
 
 class Candidate(BaseModel):
@@ -76,23 +85,6 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             raise HTTPException(404, str(error)) from None
         return {"ok": True}
 
-    # ── hook and title coach ─────────────────────────────────────────────
-    @app.post("/api/projects/{pid}/coach")
-    def run_coach(pid: str, body: CoachBody):
-        try:
-            loaded = store.load(pid)
-        except (ProjectNotFound, ValueError):
-            raise HTTPException(404, "That project doesn't exist.") from None
-        if loaded.doc["revision"] != body.revision:
-            raise HTTPException(409, "Save or reload the latest project before asking for hooks.")
-        if not any(s["enabled"] for s in loaded.doc["scenes"]):
-            raise HTTPException(422, "Add a scene to the timeline first.")
-        config = ai.read()
-        if not config.get("OPENCODE_GO_API_KEY"):
-            raise HTTPException(422, "Save an OpenCode Go API key in AI settings first.")
-        return {"job_id": jobs.submit("coach", lambda ctx: coach.run(settings, config, loaded.doc, body.notes, ctx),
-                                      project_id=pid, pool="media")}
-
     # ── voice auditions ──────────────────────────────────────────────────
     @app.post("/api/projects/{pid}/voice-audition")
     def voice_audition(pid: str, body: AuditionBody):
@@ -120,3 +112,42 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
                 raise JobError(results[0]["error"] or "None of the voices could speak this line.")
             return {"text": body.text, "results": results}
         return {"job_id": jobs.submit("voice_audition", work, project_id=pid, pool="media")}
+
+    # ── thumbnails ───────────────────────────────────────────────────────
+    @app.post("/api/projects/{pid}/thumbnail/ideas")
+    def thumbnail_ideas(pid: str, body: ThumbIdeasBody):
+        try:
+            loaded = store.load(pid)
+        except (ProjectNotFound, ValueError):
+            raise HTTPException(404, "That project doesn't exist.") from None
+        if loaded.doc["revision"] != body.revision:
+            raise HTTPException(409, "Save or reload the latest project before making thumbnails.")
+        if not any(s["enabled"] for s in loaded.doc["scenes"]):
+            raise HTTPException(422, "Add a scene to the timeline first.")
+        config = ai.read()
+        return {"job_id": jobs.submit("thumbnail_ideas",
+                                      lambda ctx: thumbnail.suggest(settings, config, loaded.doc, ctx),
+                                      project_id=pid, pool="media")}
+
+    @app.post("/api/projects/{pid}/thumbnail")
+    async def make_thumbnail(pid: str, body: ThumbBody):
+        try:
+            doc = store.load(pid).doc
+        except (ProjectNotFound, ValueError):
+            raise HTTPException(404, "That project doesn't exist.") from None
+        try:
+            name = await asyncio.to_thread(thumbnail.compose, settings, doc, body.frame, body.text, body.position,
+                                           body.size)
+        except JobError as error:
+            raise HTTPException(422, str(error)) from None
+        size = (thumbnail.folder(settings, pid) / name).stat().st_size
+        return {"name": name, "url": f"/api/thumbnails/{pid}/{name}", "bytes": size}
+
+    @app.get("/api/thumbnails/{pid}/{name}")
+    def thumbnail_file(pid: str, name: str, download: bool = False):
+        path = thumbnail.file_for(settings, pid, name)
+        if path is None:
+            raise HTTPException(404, "Unknown thumbnail.")
+        media = "image/jpeg" if name.endswith(".jpg") else "image/png"
+        return FileResponse(path, media_type=media, filename=name if download else None,
+                            headers={"Cache-Control": "public, max-age=31536000, immutable"})

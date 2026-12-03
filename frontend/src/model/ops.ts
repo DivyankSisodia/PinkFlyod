@@ -608,8 +608,14 @@ export function setHook(doc: Project, text: string | null, duration?: number) {
   const cur = doc.overlays.hook
   doc.overlays.hook = {
     text: text.slice(0, 80), start_s: cur?.start_s ?? 0, duration_s: duration ?? cur?.duration_s ?? 2.5,
-    anchor_y: cur?.anchor_y ?? 0.12, style: cur?.style ?? textStyle(88, 6, "#000000B3")
+    anchor_y: cur?.anchor_y ?? 0.12, style: cur?.style ?? textStyle(88, 6, "#000000B3"),
+    look: cur ? (cur.look ?? "box") : "subtitles",      // new hooks look like the captions; old ones keep their box
   }
+}
+
+/** Draw the opening hook like the captions (no box, caption font and highlight colour) or as a dark box. */
+export function setHookLook(doc: Project, look: "subtitles" | "box") {
+  if (doc.overlays.hook) doc.overlays.hook.look = look
 }
 
 /** Upload details (title, description, tags) kept with the project. Generated titles are marked "editorial". */

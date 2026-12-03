@@ -24,13 +24,13 @@ ELEVEN = "https://api.elevenlabs.io"
 DEFAULT_ELEVEN_MODEL = "eleven_multilingual_v2"
 MODEL_ID = re.compile(r"[\w.:-]{1,100}", re.ASCII)
 KEYS = {"OPENCODE_GO_API_KEY", "ELEVENLABS_API_KEY", "OPENCODE_GO_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE",
-        "OPENCODE_GO_COACH_MODEL"}
-DEFAULT_COACH_MODEL = "claude-haiku-5-5"   # hooks and titles: chosen for reading people, not for coding
+        "OPENCODE_GO_INTRO_MODEL"}
+DEFAULT_INTRO_MODEL = "claude-haiku-5-5"   # AI intro narration: chosen for reading people, not for coding
 SETTING_ERRORS = {
     "opencode_key": "Enter only the OpenCode Go API key, without its label or any extra characters.",
     "elevenlabs_key": "Enter only the ElevenLabs API key, without its label or any extra characters.",
     "opencode_model": "Choose a writing model from Load models or enter its model ID, for example kimi-k3.",
-    "coach_model": "Choose a hook and title model from Load models or enter its model ID, for example claude-haiku-5-5.",
+    "intro_model": "Choose an AI intro model from Load models or enter its model ID, for example claude-haiku-5-5.",
     "elevenlabs_model": "Choose an ElevenLabs voice model from Load models or enter its model ID.",
     "elevenlabs_voice": "Choose an ElevenLabs speaker from Load speakers or enter its voice ID.",
 }
@@ -49,7 +49,7 @@ class SettingsUpdate(BaseModel):
     opencode_key: SecretStr | None = None
     elevenlabs_key: SecretStr | None = None
     opencode_model: str | None = Field(default=None, max_length=112)
-    coach_model: str | None = Field(default=None, max_length=112)
+    intro_model: str | None = Field(default=None, max_length=112)
     elevenlabs_model: str | None = Field(default=None, max_length=100)
     elevenlabs_voice: str | None = Field(default=None, max_length=100)
 
@@ -74,13 +74,13 @@ class ProviderSettings:
         return {"opencode_configured": bool(values["OPENCODE_GO_API_KEY"]),
                 "elevenlabs_configured": bool(values["ELEVENLABS_API_KEY"]),
                 "opencode_model": values["OPENCODE_GO_MODEL"],
-                "coach_model": values["OPENCODE_GO_COACH_MODEL"] or DEFAULT_COACH_MODEL,
+                "intro_model": values["OPENCODE_GO_INTRO_MODEL"] or DEFAULT_INTRO_MODEL,
                 "elevenlabs_model": values["ELEVENLABS_MODEL"] or DEFAULT_ELEVEN_MODEL,
                 "elevenlabs_voice": values["ELEVENLABS_VOICE"]}
 
     def update(self, updates: SettingsUpdate) -> dict:
         aliases = {"opencode_key": "OPENCODE_GO_API_KEY", "elevenlabs_key": "ELEVENLABS_API_KEY",
-                   "opencode_model": "OPENCODE_GO_MODEL", "coach_model": "OPENCODE_GO_COACH_MODEL",
+                   "opencode_model": "OPENCODE_GO_MODEL", "intro_model": "OPENCODE_GO_INTRO_MODEL",
                    "elevenlabs_model": "ELEVENLABS_MODEL",
                    "elevenlabs_voice": "ELEVENLABS_VOICE"}
         new = {}
@@ -94,7 +94,7 @@ class ProviderSettings:
                     raise ProviderSettingError(field)
             else:
                 value = value.strip()
-                if field in ("opencode_model", "coach_model") and value.startswith("opencode-go/"):
+                if field in ("opencode_model", "intro_model") and value.startswith("opencode-go/"):
                     value = value.removeprefix("opencode-go/")
                     if not value:
                         raise ProviderSettingError(field)
@@ -259,34 +259,59 @@ def _json(provider: str, url: str, headers: dict, payload: dict | None = None):
 
 
 def _voices(key: str) -> list[dict]:
-    options, page_token = [], None
+    rows, page_token = [], None
     while True:
         query = {"page_size": 100}
         if page_token:
             query["next_page_token"] = page_token
         response = _json("ElevenLabs", f"{ELEVEN}/v2/voices?{urlencode(query)}", {"xi-api-key": key})
-        options.extend({"id": row["voice_id"], "name": row.get("name") or row["voice_id"], "library": _is_library(row)}
-                       for row in response.get("voices", []) if row.get("voice_id"))
+        rows.extend(row for row in response.get("voices", []) if row.get("voice_id"))
         next_page = response.get("next_page_token")
         if not response.get("has_more") or not next_page or next_page == page_token:
             break
         page_token = next_page
-    # Free plans can't use Voice Library speakers through the API (ElevenLabs answers 402 paid_plan_required), so say so
-    # in the list instead of letting the generate step fail. If the plan can't be read, nothing is marked.
+    # Free plans can't use Voice Library speakers through the API (ElevenLabs answers 402 paid_plan_required), so on a
+    # free plan they're left out instead of failing at the generate step. If the plan can't be read, all are listed.
     try:
-        free = _json("ElevenLabs", f"{ELEVEN}/v1/user/subscription", {"xi-api-key": key}).get("tier") == "free"
+        free = account(key)["tier"] == "free"
     except ProviderError:
         free = False
-    for option in options:
-        if option.pop("library") and free:
-            option["name"] += " (needs a paid ElevenLabs plan)"
+    options = []
+    for row in rows:
+        if free and _is_library(row):
+            continue
+        labels = row.get("labels") or {}
+        options.append({"id": row["voice_id"], "name": row.get("name") or row["voice_id"],
+                        "gender": labels.get("gender", ""), "accent": labels.get("accent", ""),
+                        "description": ", ".join((v or "").replace("_", " ") for v in (
+                            labels.get("descriptive"), labels.get("age"), labels.get("use_case")) if v),
+                        "preview_url": row.get("preview_url") or ""})
     return options
+
+
+# Credits per character. ElevenLabs bills Flash and Turbo models at half rate on self-serve plans; this is an
+# estimate for the app's cost preview, not a quote.
+def credits_per_char(model_id: str) -> float:
+    return 0.5 if any(word in (model_id or "") for word in ("flash", "turbo")) else 1.0
+
+
+def account(key: str) -> dict:
+    """The ElevenLabs plan and this month's character credits."""
+    sub = _json("ElevenLabs", f"{ELEVEN}/v1/user/subscription", {"xi-api-key": key})
+    used, limit = int(sub.get("character_count") or 0), int(sub.get("character_limit") or 0)
+    return {"tier": sub.get("tier") or "", "used": used, "limit": limit, "remaining": max(0, limit - used),
+            "resets_at": sub.get("next_character_count_reset_unix")}
 
 
 def _is_library(row: dict) -> bool:
     """A speaker added from the ElevenLabs Voice Library (not a default, cloned or designed voice)."""
     sharing = row.get("sharing") or {}
     return row.get("category") in ("professional", "famous") or sharing.get("status") == "copied"
+
+
+def intro_config(config: dict) -> dict:
+    """The settings with the AI intro model in place of the general writing model."""
+    return {**config, "OPENCODE_GO_MODEL": (config.get("OPENCODE_GO_INTRO_MODEL") or DEFAULT_INTRO_MODEL).strip()}
 
 
 def go_chat(config: dict, instructions: str, content: str | list[dict], session: str,
