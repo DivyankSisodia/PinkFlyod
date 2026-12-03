@@ -84,7 +84,7 @@ export function MediaPanel({ onTrim }: { onTrim: (t: TrimTarget) => void }) {
   }
 
   return (
-    <aside className="panel left" data-testid="media-panel">
+    <div className="media-pane" data-testid="media-panel">
       <div className="panel-head">
         <h3>Media</h3>
         <button onClick={addMedia} disabled={!!busy}>+ Add</button>
@@ -124,6 +124,6 @@ export function MediaPanel({ onTrim }: { onTrim: (t: TrimTarget) => void }) {
       </ul>
       {busy && <p className="hint">{busy}</p>}
       {message && <p className="hint" data-testid="media-message">{message}</p>}
-    </aside>
+    </div>
   )
 }

@@ -23,11 +23,14 @@ GO = "https://opencode.ai/inference/go"
 ELEVEN = "https://api.elevenlabs.io"
 DEFAULT_ELEVEN_MODEL = "eleven_multilingual_v2"
 MODEL_ID = re.compile(r"[\w.:-]{1,100}", re.ASCII)
-KEYS = {"OPENCODE_GO_API_KEY", "ELEVENLABS_API_KEY", "OPENCODE_GO_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE"}
+KEYS = {"OPENCODE_GO_API_KEY", "ELEVENLABS_API_KEY", "OPENCODE_GO_MODEL", "ELEVENLABS_MODEL", "ELEVENLABS_VOICE",
+        "OPENCODE_GO_COACH_MODEL"}
+DEFAULT_COACH_MODEL = "claude-haiku-5-5"   # hooks and titles: chosen for reading people, not for coding
 SETTING_ERRORS = {
     "opencode_key": "Enter only the OpenCode Go API key, without its label or any extra characters.",
     "elevenlabs_key": "Enter only the ElevenLabs API key, without its label or any extra characters.",
     "opencode_model": "Choose a writing model from Load models or enter its model ID, for example kimi-k3.",
+    "coach_model": "Choose a hook and title model from Load models or enter its model ID, for example claude-haiku-5-5.",
     "elevenlabs_model": "Choose an ElevenLabs voice model from Load models or enter its model ID.",
     "elevenlabs_voice": "Choose an ElevenLabs speaker from Load speakers or enter its voice ID.",
 }
@@ -46,6 +49,7 @@ class SettingsUpdate(BaseModel):
     opencode_key: SecretStr | None = None
     elevenlabs_key: SecretStr | None = None
     opencode_model: str | None = Field(default=None, max_length=112)
+    coach_model: str | None = Field(default=None, max_length=112)
     elevenlabs_model: str | None = Field(default=None, max_length=100)
     elevenlabs_voice: str | None = Field(default=None, max_length=100)
 
@@ -70,12 +74,14 @@ class ProviderSettings:
         return {"opencode_configured": bool(values["OPENCODE_GO_API_KEY"]),
                 "elevenlabs_configured": bool(values["ELEVENLABS_API_KEY"]),
                 "opencode_model": values["OPENCODE_GO_MODEL"],
+                "coach_model": values["OPENCODE_GO_COACH_MODEL"] or DEFAULT_COACH_MODEL,
                 "elevenlabs_model": values["ELEVENLABS_MODEL"] or DEFAULT_ELEVEN_MODEL,
                 "elevenlabs_voice": values["ELEVENLABS_VOICE"]}
 
     def update(self, updates: SettingsUpdate) -> dict:
         aliases = {"opencode_key": "OPENCODE_GO_API_KEY", "elevenlabs_key": "ELEVENLABS_API_KEY",
-                   "opencode_model": "OPENCODE_GO_MODEL", "elevenlabs_model": "ELEVENLABS_MODEL",
+                   "opencode_model": "OPENCODE_GO_MODEL", "coach_model": "OPENCODE_GO_COACH_MODEL",
+                   "elevenlabs_model": "ELEVENLABS_MODEL",
                    "elevenlabs_voice": "ELEVENLABS_VOICE"}
         new = {}
         for field, env in aliases.items():
@@ -88,7 +94,7 @@ class ProviderSettings:
                     raise ProviderSettingError(field)
             else:
                 value = value.strip()
-                if field == "opencode_model" and value.startswith("opencode-go/"):
+                if field in ("opencode_model", "coach_model") and value.startswith("opencode-go/"):
                     value = value.removeprefix("opencode-go/")
                     if not value:
                         raise ProviderSettingError(field)

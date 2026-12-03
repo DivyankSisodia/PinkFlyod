@@ -1,0 +1,224 @@
+/* Editor layout: a wider left column (Grow / Media) and a slightly narrower inspector. */
+.editor {
+  grid-template-columns: minmax(300px, 340px) 1fr 360px;
+}
+
+/* Left column tabs */
+.panel.left.left-tabs {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+
+.left-tabbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.left-tabbar button {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  padding: 7px 0;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.left-tabbar button:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+.left-tabbar button.on { color: var(--text); background: var(--panel-2); border-color: var(--line); }
+
+.left-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 16px;
+}
+
+.media-pane .panel-head { margin-top: 2px; }
+
+/* Grow cards */
+.grow-panel { display: flex; flex-direction: column; gap: 10px; }
+
+.grow-card {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.grow-card > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.grow-card h4 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  flex: 1;
+}
+
+.grow-card h5 {
+  margin: 12px 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.grow-card .sub, .audition .sub { color: var(--muted); font-size: 11px; }
+.grow-card .hint, .audition .hint { margin: 6px 0 0; font-size: 12px; }
+.grow-card .cap, .audition .cap { margin: 10px 0 0; font-size: 11px; color: var(--muted); }
+
+.grow-next { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.grow-next .big { font-size: 22px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; }
+.grow-next span:last-child { color: var(--muted); font-size: 12px; }
+
+.slot-list, .hit-list, .title-list, .comp-list, .audition-results, .avoid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.slot-list li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lift { color: #f5b942; font-weight: 600; font-variant-numeric: tabular-nums; }
+.slot-list .n, .hit-list .n { color: var(--muted); }
+.warn-text { color: #f5b942 !important; }
+.ok-text { color: #3ccf8e; font-size: 11px; }
+
+.row.tight { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row.tight input { flex: 1; min-width: 0; }
+
+.grow-card input, .audition input {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 6px 9px;
+  font: inherit;
+  font-size: 12px;
+}
+
+button.mini {
+  padding: 3px 8px;
+  font-size: 11px;
+  border-radius: 6px;
+}
+
+button.link {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: underline;
+}
+
+button.link:hover { color: var(--text); }
+
+.mini-select {
+  max-width: 140px;
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+/* Coach results */
+.coach-result .payoff { font-size: 12px; margin: 10px 0 0; }
+
+.hook {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+
+.hook-head { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+.hook .score {
+  font-weight: 700;
+  font-size: 11px;
+  min-width: 20px;
+  text-align: center;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  padding: 1px 4px;
+}
+.hook .trigger { font-size: 11px; color: var(--muted); text-transform: capitalize; }
+.hook .onscreen { font-weight: 800; letter-spacing: 0.02em; text-transform: uppercase; font-size: 14px; }
+.hook .spoken { font-size: 13px; margin: 2px 0; }
+.hook .why, .title-list .why { font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+
+.title-list li { border-top: 1px solid var(--line); padding: 6px 0; font-size: 12px; }
+.title-list li > div:first-child { margin-bottom: 4px; }
+.avoid li { font-size: 12px; color: var(--muted); padding: 2px 0; }
+.avoid li::before { content: "– "; }
+
+/* Competitors */
+.comp-list li { border-top: 1px solid var(--line); padding: 8px 0; }
+.comp-list li:first-child { border-top: none; }
+.comp-head { display: flex; align-items: center; gap: 6px; }
+.comp-head a { color: var(--text); text-decoration: none; }
+.comp-head .grow { flex: 1; }
+.comp-stats { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); margin: 4px 0; }
+.comp-stats b { color: var(--text); font-weight: 600; }
+
+.hit-list li {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  gap: 2px 6px;
+  font-size: 12px;
+  padding: 4px 0;
+}
+.hit-list li a { color: var(--text); text-decoration: none; }
+.hit-list li a:hover { text-decoration: underline; }
+.hit-list li .n { grid-column: 2; font-size: 11px; }
+.hit-list li.cap { display: block; }
+
+/* Voice comparison */
+.section-note { margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.audition { display: flex; flex-direction: column; gap: 8px; }
+.audition-filter { width: 100%; }
+.voice-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 132px; overflow-y: auto; }
+.voice-chips .chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.voice-chips .chip:hover:not(:disabled) { color: var(--text); }
+.voice-chips .chip.on { color: var(--text); border-color: var(--accent); background: rgba(255, 68, 88, 0.12); }
+
+.audition-results li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 8px;
+  align-items: center;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.audition-results li.in-use .who b { color: var(--accent); }
+.audition-results .who { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.audition-results .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.audition-results .len { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.audition-results .row.tight { grid-column: 1 / -1; }

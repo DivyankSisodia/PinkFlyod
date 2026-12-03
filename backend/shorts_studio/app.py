@@ -442,11 +442,12 @@ def create_app(settings: Settings | None = None, *, extra_hosts: set[str] | None
         finally:
             hub.unsubscribe(q)
 
-    from . import api_cleanup, api_creative, api_workflows, providers
+    from . import api_cleanup, api_creative, api_growth, api_workflows, providers
     api_cleanup.install(app, settings=settings, db=db, store=store)
     ai = providers.ProviderSettings(settings)
     api_creative.install(app, settings=settings, db=db, jobs=jobs, store=store, ai=ai)
     api_workflows.install(app, settings=settings, db=db, jobs=jobs, store=store, ai=ai)
+    api_growth.install(app, settings=settings, db=db, jobs=jobs, store=store, ai=ai)
 
     # ── frontend ─────────────────────────────────────────────────────────
     @app.get("/")

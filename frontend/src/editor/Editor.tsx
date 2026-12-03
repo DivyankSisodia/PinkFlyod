@@ -9,7 +9,7 @@ import { GameplayPicker } from "./GameplayPicker"
 import { Inspector } from "./Inspector"
 import { IntroDialog } from "./IntroDialog"
 import { UploadDetails } from "./UploadDetails"
-import { MediaPanel } from "./MediaPanel"
+import { LeftPanel } from "./LeftPanel"
 import { SceneStrip } from "./SceneStrip"
 import { TopBar } from "./TopBar"
 
@@ -68,7 +68,7 @@ export function Editor({ projectId }: { projectId: string }) {
   return (
     <div className="editor">
       <TopBar onExport={() => setExporting(true)} onUpload={() => setUploadOpen(true)} />
-      <MediaPanel onTrim={setTrim} />
+      <LeftPanel onTrim={setTrim} />
       <main className="center"><Player projectId={projectId} /></main>
       <Inspector onTrim={setTrim} onPickGameplay={() => selected && setPicking(selected)} />
       <SceneStrip onTrim={setTrim} onIntro={() => setIntroOpen(true)} />

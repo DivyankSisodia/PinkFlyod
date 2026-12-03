@@ -72,6 +72,23 @@ line's window, measured duration, fit or overrun), `beat_fill` (lengthening atte
   project. Keep the attribution in `THIRD_PARTY_NOTICES.md`.
 - Don't commit anything under `data/` (projects, takes, renders, keys in `data/.env`).
 
+## Grow panel and voice comparison
+
+- **Competitors** (`growth.py`, routes in `api_growth.py`): `POST /api/competitors` reads a channel's Shorts with
+  yt-dlp, about one per second, and saves them to `data/competitors/<UC id>.json`. YouTube starts asking for a
+  sign-in after roughly 100–180 requests; the fetch then stops, keeps what it read and marks the channel `partial`.
+  Performance is `lift` = views ÷ that channel's median, so channels of any size weigh the same. Shorts younger than
+  3 days are left out of the timing and length stats. A slot or length needs `min_sample` Shorts to rank.
+- **When to post**: `growth.insights` ranks IST upload hours (with US Eastern time) and lengths across all tracked
+  channels. No tool can see another channel's viewer countries.
+- **Hook and title coach** (`coach.py`, `POST /api/projects/{id}/coach`): runs on `OPENCODE_GO_COACH_MODEL`
+  (default `claude-haiku-5-5`), separate from the narration model. It sees frames, the voiceover and the
+  competitors' outliers and weakest Shorts, and returns scored hooks (spoken line and on-screen text), titles,
+  first-second advice and things to avoid.
+- **Compare voices** (`POST /api/projects/{id}/voice-audition`, `VoiceAudition.tsx`): up to 6 voices speak the
+  scene's line through `takes.generate`, so keeping one reuses the cached take. "On video" applies the voice and
+  take (one undo step) and asks the player to play from the scene start with the `studio:play-from` window event.
+
 ## Known gaps
 
 - Narration covers only the first enabled video scene.

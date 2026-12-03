@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react"
-import * as ops from "../model/ops"
 import { useEditor } from "../state/editor"
 import type { TrimTarget } from "../trim/TrimBench"
 import { NarrationSection } from "./inspector/NarrationSection"
@@ -42,9 +41,6 @@ export function Inspector({ onTrim, onPickGameplay }: { onTrim: (t: TrimTarget) 
   const hasOverlays = !!scene && (scene.overlays.label.visible || !!scene.overlays.reddit_card || scene.overlays.texts.length > 0 || (scene.overlays.masks?.length ?? 0) > 0)
   const hasAudio = !!scene && (scene.sfx.length > 0 || (!!doc.audio.music && scene.audio.music.enabled))
   const hasProjectActive = issues.length > 0 || !!doc.audio.music || doc.ranking.enabled || !!doc.overlays.title_bar || !!doc.overlays.hook
-  const primarySeg = scene ? ops.primarySegment(doc, scene) : null
-  const isVideoWithVoice = !!scene?.narration && !!primarySeg && doc.sources[primarySeg.seg.source_id]?.kind === "video" && scene.duration.driver !== "narration"
-  const { apply, select, setPlayhead } = useEditor.getState()
 
   const tabs: { id: InspectorTab; label: string; title: string; dot?: boolean; warn?: boolean }[] = [
     { id: "clip", label: "Clip", title: "Scene framing, trim, speed & split-screen layout" },
@@ -75,27 +71,6 @@ export function Inspector({ onTrim, onPickGameplay }: { onTrim: (t: TrimTarget) 
   } else {
     body = (
       <div className="inspector-body" key={`${scene.id}-${tab}`}>
-        {tab === "clip" && isVideoWithVoice && (
-          <div className="subgroup" style={{ marginBottom: 10 }}>
-            <div className="hint">Voiceover &amp; video audio overlap on this scene.</div>
-            <button
-              className="primary"
-              data-testid="clip-split-voiceover-intro"
-              disabled={ops.introExceedsCap(doc, scene)}
-              onClick={() => {
-                let introId: string | null = null
-                apply((d) => { introId = ops.splitVoiceoverToIntroClip(d, scene.id) })
-                if (introId) {
-                  select(introId)
-                  setPlayhead(0)
-                }
-              }}
-            >
-              Play voiceover over random clip first
-            </button>
-            {ops.introExceedsCap(doc, scene) && <p className="hint">Adding this intro would exceed the project duration limit.</p>}
-          </div>
-        )}
         {tab === "clip" && <SceneSection scene={scene} onTrim={onTrim} onPickGameplay={onPickGameplay} />}
         {tab === "voice" && <NarrationSection scene={scene} />}
         {tab === "captions" && <CaptionsSection scene={scene} />}

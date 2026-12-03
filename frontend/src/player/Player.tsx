@@ -625,6 +625,27 @@ export function Player({ projectId }: { projectId: string }) {
     return () => window.removeEventListener("keydown", onKey)
   }, [play, stop])
 
+  // "Play from here" requests from other panels (for example a voice sample tried on the video). The caller has
+  // usually just changed the project, so wait for the re-resolved timeline before starting.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const onPlayFrom = (e: Event) => {
+      const t = Number((e as CustomEvent<{ t: number }>).detail?.t ?? 0)
+      if (playingRef.current) stop()
+      const before = tlRef.current
+      const started = performance.now()
+      const start = () => {
+        if (tlRef.current === before && performance.now() - started < 1500) { timer = setTimeout(start, 60); return }
+        tRef.current = Math.max(0, t)
+        setPlayhead(tRef.current)
+        play()
+      }
+      timer = setTimeout(start, 60)
+    }
+    window.addEventListener("studio:play-from", onPlayFrom)
+    return () => { window.removeEventListener("studio:play-from", onPlayFrom); clearTimeout(timer) }
+  }, [play, stop, setPlayhead])
+
   const duration = timeline?.duration_s ?? 0
   const fps = timeline?.output.fps ?? 30
   const usedIds = new Set(timeline?.scenes.flatMap((s) => s.layers.map((l) => l.source_id)).filter(Boolean) ?? [])

@@ -35,9 +35,42 @@ export type VoiceProvider = "edge" | "system" | "elevenlabs" | "qwen"
 export type AIProvider = "opencode" | "elevenlabs"
 export type ProviderOption = { id: string; name: string }
 export type ProviderSettings = {
-  opencode_configured: boolean; elevenlabs_configured: boolean; opencode_model: string;
+  opencode_configured: boolean; elevenlabs_configured: boolean; opencode_model: string; coach_model: string;
   elevenlabs_model: string; elevenlabs_voice: string
 }
+
+export type ShortBrief = {
+  id: string; title: string; views: number; lift: number; duration_s: number; views_per_day: number
+  uploaded_ist: string; likes: number; comments: number
+}
+export type StatRow = { key: string | number; count: number; median_views: number; median_lift: number }
+export type ChannelAnalysis = {
+  count: number; settled_count: number; median_views: number; max_views: number; median_duration_s: number
+  median_like_rate: number; posts_per_week: number; posts_per_active_day: number; first_upload: string; last_upload: string
+  hours_ist: StatRow[]; weekdays_ist: StatRow[]; lengths: StatRow[]; title_median_words: number
+  title_endings: [string, number][]; title_words: [string, number][]; tags_used: number; top_tags: [string, number][]
+  hashtags: [string, number][]; outlier_count: number; outliers: ShortBrief[]; weakest: ShortBrief[]; recent: ShortBrief[]
+}
+export type Competitor = {
+  channel_id: string; title: string; handle: string; subscribers: number | null; url: string; total_shorts: number
+  fetched_at: string; status: "complete" | "partial"; note: string; analysis: ChannelAnalysis
+}
+export type Slot = { hour_ist: number; label: string; count: number; median_lift: number }
+export type GrowthInsights = {
+  channels: number; shorts?: number; best_slots?: Slot[]; busiest_slots?: Omit<Slot, "median_lift">[]
+  posting_window_ist?: [number, number] | null; lengths?: { key: string; count: number; median_lift: number }[]
+  best_length?: { key: string; count: number; median_lift: number } | null
+  next_slot?: { at: string; label: string; median_lift: number } | null
+  outliers?: { id: string; title: string; channel: string; views: number; lift: number; duration_s: number }[]
+}
+export type CoachHook = { spoken: string; on_screen: string; trigger: string; why: string; score: number | null }
+export type CoachResult = {
+  payoff: string; hooks: CoachHook[]; titles: { text: string; why: string }[]; first_second: string; avoid: string[]
+  model: string; frames_used: number; competitors: string[]; duration_s: number
+  best_slots: Slot[]; best_length: GrowthInsights["best_length"]; next_slot: GrowthInsights["next_slot"]
+}
+export type AuditionCandidate = { provider: VoiceProvider; voice_id: string; model_id?: string | null; rate_pct: number }
+export type AuditionResult = { text: string; results: { candidate: AuditionCandidate; take: Take | null; error: string | null }[] }
 
 export type TextKeyframe = { time_s: number; x: number; y: number; w: number; h: number }
 export type TextTrack = {
@@ -162,6 +195,13 @@ export const api = {
     call<Blob>("POST", `/api/projects/${pid}/preview-clip`, { project, scene_id: sceneId, t0, t1 }),
   trackText: (pid: string, sourceId: string, mode: TextTrack["mode"], keyframes: TextKeyframe[]) =>
     call<{ job_id: string }>("POST", `/api/projects/${pid}/sources/${sourceId}/track-text`, { mode, keyframes }),
+  competitors: () => call<{ competitors: Competitor[]; insights: GrowthInsights }>("GET", "/api/competitors"),
+  addCompetitor: (channel: string, limit = 60) => call<{ job_id: string }>("POST", "/api/competitors", { channel, limit }),
+  deleteCompetitor: (cid: string) => call<{ ok: boolean }>("DELETE", `/api/competitors/${cid}`),
+  coach: (pid: string, revision: number, notes: string) =>
+    call<{ job_id: string }>("POST", `/api/projects/${pid}/coach`, { revision, notes }),
+  voiceAudition: (pid: string, text: string, candidates: AuditionCandidate[]) =>
+    call<{ job_id: string }>("POST", `/api/projects/${pid}/voice-audition`, { text, candidates }),
   cleanWatermark: (pid: string, sourceId: string, trackJobId: string) =>
     call<{ job_id: string }>("POST", `/api/projects/${pid}/sources/${sourceId}/clean-watermark`, { track_job_id: trackJobId }),
 }

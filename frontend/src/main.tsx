@@ -7,6 +7,7 @@ import "./styles.css"
 import "./styles-p2.css"
 import "./styles-cleanup.css"
 import "./styles-modern.css"
+import "./styles-grow.css"
 
 async function start() {
   await initSession()
