@@ -159,7 +159,7 @@ function PreviousExports({ projectId }: { projectId: string }) {
               <span className="hint"> · {r.verify.summary.duration_s.toFixed(1)} s · {bytes(r.verify.summary.size_bytes)}</span></span>
             <span className="row">
               <button onClick={() => api.openRender(r.id)}>Open</button>
-              <button onClick={() => api.revealRender(r.id)}>Show in folder</button>
+              <button onClick={() => api.revealRender(r.id)}>{r.desktop_path ? "Show on Desktop" : "Show in folder"}</button>
               <button className="danger" onClick={() => void removeOne(r.id)} disabled={!!busy}
                 title="Delete this video" data-testid="delete-export">{busy === r.id ? "…" : "Delete"}</button>
             </span>
@@ -184,10 +184,12 @@ function Done({ render }: { render: RenderRecord }) {
           <li>{s.audio_streams ? `AAC audio, ${s.loudness?.integrated_lufs?.toFixed(1)} LUFS` : "No audio track"}</li>
           <li>Rendered in {render.verify.render_seconds} s</li>
         </ul>
-        <p className="path" title={render.path}>{render.path}</p>
+        {render.desktop_path
+          ? <p className="path" title={render.desktop_path} data-testid="export-desktop">Saved to {render.desktop_path}</p>
+          : <p className="path" title={render.path}>{render.path}</p>}
         <div className="row">
           <button className="primary" onClick={() => api.openRender(render.id)} data-testid="open-mp4">Open MP4</button>
-          <button onClick={() => api.revealRender(render.id)}>Show in folder</button>
+          <button onClick={() => api.revealRender(render.id)}>{render.desktop_path ? "Show on Desktop" : "Show in folder"}</button>
         </div>
       </div>
     </div>

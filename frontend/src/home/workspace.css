@@ -304,6 +304,30 @@
 .studio-gameplay-import label { display: block; margin-bottom: 7px; font-size: 13px; }
 .studio-topic { margin-bottom: 12px; }
 
+.studio-research-form { padding: 18px; }
+.studio-research-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 12px; }
+.studio-research-field { display: grid; gap: 6px; min-width: 0; font-size: 13px; font-weight: 600; }
+.studio-research-field select {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid #343831;
+  border-radius: 8px;
+  background: #121412;
+  color: var(--text);
+  font: inherit;
+}
+.studio-research-fields .studio-save { min-height: 44px; white-space: nowrap; }
+.studio-research-status { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.studio-research-status.studio-field-error { color: var(--err); }
+.studio-research-dashboard { margin-top: 18px; overflow: hidden; }
+.studio-research-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+.studio-research-toolbar .studio-research-field { max-width: 100%; }
+.studio-research-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; }
+.studio-research-actions a { color: var(--accent); }
+.studio-research-dashboard > .studio-research-status { margin: 0; padding: 0 18px 14px; }
+.studio-research-dashboard iframe { display: block; border: 0; border-top: 1px solid var(--line); width: 100%; height: clamp(540px, 76dvh, 950px); background: #111315; }
+
 @media (max-width: 1080px) {
   .link-studio { grid-template-columns: 197px minmax(0, 1fr); }
   .studio-sidebar { padding-inline: 11px; }
@@ -331,6 +355,7 @@
   .studio-platform { width: 36px; height: 36px; }
   .studio-nav :is(a, button) { padding-inline: 7px; font-size: 12px; gap: 5px; }
   .studio-config { padding: 17px; }
+  .studio-research-fields { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 400px) {

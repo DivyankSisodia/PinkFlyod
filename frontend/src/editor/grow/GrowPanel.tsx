@@ -64,14 +64,13 @@ function Competitors({ list, onChange }: { list: Competitor[]; onChange: () => v
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState("")
   const [open, setOpen] = useState<string | null>(null)
-
-  async function add(channel: string) {
+  async function add(channel: string, clearInput = false) {
     setError("")
     setBusy("Starting")
     try {
       const { job_id } = await api.addCompetitor(channel)
       await waitJob(job_id, (_p, stage) => setBusy(stage))
-      setInput("")
+      if (clearInput) setInput("")
       onChange()
     } catch (e) {
       setError((e as Error).message)
@@ -82,9 +81,9 @@ function Competitors({ list, onChange }: { list: Competitor[]; onChange: () => v
 
   return (
     <Card title="Competitors" testid="grow-competitors">
-      <form className="row tight" onSubmit={(e) => { e.preventDefault(); if (input.trim()) void add(input.trim()) }}>
-        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Channel link or @handle"
-          disabled={!!busy} data-testid="competitor-input" />
+      <form className="row tight" onSubmit={(e) => { e.preventDefault(); if (input.trim()) void add(input.trim(), true) }}>
+        <input aria-label="YouTube channel" value={input} onChange={(e) => setInput(e.target.value)}
+          placeholder="Channel URL or @handle" disabled={!!busy} data-testid="competitor-input" />
         <button type="submit" disabled={!!busy || !input.trim()} data-testid="competitor-add">Add</button>
       </form>
       {busy && <p className="hint" data-testid="competitor-progress">{busy}… (about a second per Short)</p>}
@@ -102,7 +101,7 @@ function Competitors({ list, onChange }: { list: Competitor[]; onChange: () => v
                 <span className="sub">{c.handle}</span>
                 <span className="grow" />
                 <button className="mini" disabled={!!busy} title="Read the latest Shorts again" onClick={() => void add(c.channel_id)}>Refresh</button>
-                <button className="mini" title="Stop tracking" data-testid="competitor-remove"
+                <button className="mini" title="Stop tracking" disabled={!!busy} data-testid="competitor-remove"
                   onClick={() => { if (confirm(`Stop tracking ${c.title}?`)) void api.deleteCompetitor(c.channel_id).then(onChange) }}>✕</button>
               </div>
               <div className="comp-stats">
@@ -113,8 +112,11 @@ function Competitors({ list, onChange }: { list: Competitor[]; onChange: () => v
                 <span><b>{a.outlier_count}</b> hits</span>
               </div>
               {c.status === "partial" && <p className="hint warn-text">{c.note}</p>}
-              <button className="link" onClick={() => setOpen(open === c.channel_id ? null : c.channel_id)}>
-                {open === c.channel_id ? "Hide" : "Show"} biggest hits</button>
+              <div className="research-actions">
+                <a className="link" href={`#/research/${c.channel_id}`} target="_blank" rel="noopener noreferrer">Open dashboard</a>
+                <button className="link" onClick={() => setOpen(open === c.channel_id ? null : c.channel_id)}>
+                  {open === c.channel_id ? "Hide" : "Show"} biggest hits</button>
+              </div>
               {open === c.channel_id && (
                 <ol className="hit-list">
                   {a.outliers.slice(0, 10).map((o) => (

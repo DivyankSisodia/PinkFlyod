@@ -5,6 +5,7 @@ const icons = {
   add: <path d="M12 5v14M5 12h14" />,
   folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
   recent: <><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5l3 2" /></>,
+  research: <path d="M4 4v16h16M8 15v-3m5 3V7m5 8V9" />,
   game: <><path d="M7.5 7h9c2 0 3.6 1.5 4 3.5l1 5.1a2.5 2.5 0 0 1-4.2 2.2l-2.2-2H8.9l-2.2 2a2.5 2.5 0 0 1-4.2-2.2l1-5.1A4.1 4.1 0 0 1 7.5 7Z" /><path d="M8 9.5v4m-2-2h4m5-.5h.01m2.5 2h.01" /></>,
   youtube: <><rect x="2.5" y="5.5" width="19" height="13" rx="4" fill="currentColor" stroke="none" /><path d="m10 9 5 3-5 3Z" fill="#31191e" stroke="none" /></>,
   instagram: <><rect x="4" y="4" width="16" height="16" rx="5" /><circle cx="12" cy="12" r="3.5" /><path d="M16.5 7.7h.01" /></>,

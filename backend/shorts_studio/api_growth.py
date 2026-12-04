@@ -4,16 +4,18 @@ from __future__ import annotations
 from typing import Literal
 
 import asyncio
+import secrets
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
-from . import growth, providers, thumbnail
+from . import competitor_dashboard, desktop, growth, providers, thumbnail
 from .config import Settings
 from .db import Database
 from .jobs import JobContext, JobError, JobManager
 from .project.store import ProjectNotFound, ProjectStore
+from .render.engine import slug
 from .speech import engines, takes
 
 MAX_AUDITION = 6
@@ -54,7 +56,8 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
     @app.get("/api/competitors")
     def competitors():
         channels = growth.all_channels(settings)
-        return {"competitors": [growth.summary(c) for c in channels], "insights": growth.insights(channels)}
+        return {"competitors": [growth.summary(c) for c in channels], "insights": growth.insights(channels),
+                "dashboard_max_shorts": growth.MAX_LIMIT}
 
     @app.post("/api/competitors")
     def add_competitor(body: CompetitorBody):
@@ -76,6 +79,24 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             return growth.summary(growth.load(settings, cid))
         except growth.GrowthError as error:
             raise HTTPException(404, str(error)) from None
+
+    @app.get("/api/competitors/{cid}/dashboard", response_class=HTMLResponse)
+    def dashboard(cid: str):
+        """Open the interactive dashboard for a saved competitor snapshot."""
+        try:
+            channel = growth.load(settings, cid)
+        except growth.GrowthError as error:
+            raise HTTPException(404, str(error)) from None
+        nonce = secrets.token_urlsafe(18)
+        return HTMLResponse(competitor_dashboard.render(channel, nonce), headers={
+            "Cache-Control": "no-store",
+            "Referrer-Policy": "no-referrer",
+            "Content-Security-Policy": (
+                "default-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'; "
+                f"script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src https://i.ytimg.com; "
+                "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"
+            ),
+        })
 
     @app.delete("/api/competitors/{cid}")
     def delete_competitor(cid: str):
@@ -142,6 +163,26 @@ def install(app: FastAPI, *, settings: Settings, db: Database, jobs: JobManager,
             raise HTTPException(422, str(error)) from None
         size = (thumbnail.folder(settings, pid) / name).stat().st_size
         return {"name": name, "url": f"/api/thumbnails/{pid}/{name}", "bytes": size}
+
+    @app.post("/api/thumbnails/{pid}/{name}/save")
+    def save_thumbnail(pid: str, name: str):
+        """Copy a finished thumbnail to the save folder (the Desktop) and show it in Finder / Explorer."""
+        path = thumbnail.file_for(settings, pid, name)
+        if path is None or not name.startswith("thumb-"):
+            raise HTTPException(404, "Unknown thumbnail.")
+        if settings.save_dir is None:
+            raise HTTPException(409, "No save folder is set, so use the download link instead.")
+        try:
+            title = store.load(pid).doc["title"]
+        except (ProjectNotFound, ValueError):
+            raise HTTPException(404, "That project doesn't exist.") from None
+        try:
+            saved = desktop.save_copy(settings, path, f"{slug(title)}-thumbnail{path.suffix}")
+        except OSError as error:
+            raise HTTPException(500, f"Couldn't save the thumbnail to {settings.save_dir}: "
+                                     f"{error.strerror or error}") from None
+        desktop.open_with_os(saved, reveal=True)
+        return {"path": str(saved)}
 
     @app.get("/api/thumbnails/{pid}/{name}")
     def thumbnail_file(pid: str, name: str, download: bool = False):

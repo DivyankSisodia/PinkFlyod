@@ -17,14 +17,29 @@ export async function initSession(): Promise<void> {
 
 export const sessionToken = () => token
 
+function apiErrorMessage(detail: unknown, fallback: string): string {
+  if (typeof detail === "string" && detail.trim()) return detail
+  const issues = Array.isArray(detail) ? detail : [detail]
+  const messages = issues.flatMap((issue) => {
+    if (!issue || typeof issue !== "object") return []
+    const { msg, message: description, loc } = issue as { msg?: unknown; message?: unknown; loc?: unknown }
+    const message = msg ?? description
+    if (typeof message !== "string" || !message.trim()) return []
+    const field = Array.isArray(loc) ? loc.slice(1).join(".") : ""
+    return [field ? `${field}: ${message}` : message]
+  })
+  return messages.join(". ") || fallback
+}
+
 async function call<T>(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { "X-Studio-Token": token }
   if (body !== undefined) headers["Content-Type"] = "application/json"
   const r = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), ...init })
   if (!r.ok) {
-    let data: Record<string, unknown> = {}
-    try { data = await r.json() } catch { /* not JSON */ }
-    throw new ApiError(String(data.detail ?? `${r.status} ${r.statusText}`), r.status, data)
+    const responseBody: unknown = await r.json().catch(() => null)
+    const data = responseBody && typeof responseBody === "object" && !Array.isArray(responseBody)
+      ? responseBody as Record<string, unknown> : {}
+    throw new ApiError(apiErrorMessage(data.detail, `${r.status} ${r.statusText}`.trim()), r.status, data)
   }
   const type = r.headers.get("content-type") ?? ""
   return (type.includes("application/json") ? r.json() : r.blob()) as Promise<T>
@@ -55,6 +70,7 @@ export type Competitor = {
   channel_id: string; title: string; handle: string; subscribers: number | null; url: string; total_shorts: number
   fetched_at: string; status: "complete" | "partial"; note: string; analysis: ChannelAnalysis
 }
+export type CompetitorList = { competitors: Competitor[]; insights: GrowthInsights; dashboard_max_shorts?: number }
 export type Slot = { hour_ist: number; label: string; count: number; median_lift: number }
 export type GrowthInsights = {
   channels: number; shorts?: number; best_slots?: Slot[]; busiest_slots?: Omit<Slot, "median_lift">[]
@@ -200,8 +216,9 @@ export const api = {
     call<{ job_id: string }>("POST", `/api/projects/${pid}/thumbnail/ideas`, { revision }),
   makeThumbnail: (pid: string, body: { frame: string; text: string; position: string; size: number }) =>
     call<{ name: string; url: string; bytes: number }>("POST", `/api/projects/${pid}/thumbnail`, body),
+  saveThumbnail: (pid: string, name: string) => call<{ path: string }>("POST", `/api/thumbnails/${pid}/${name}/save`),
   elevenAccount: () => call<ElevenAccount>("GET", "/api/elevenlabs/account"),
-  competitors: () => call<{ competitors: Competitor[]; insights: GrowthInsights }>("GET", "/api/competitors"),
+  competitors: () => call<CompetitorList>("GET", "/api/competitors"),
   addCompetitor: (channel: string, limit = 60) => call<{ job_id: string }>("POST", "/api/competitors", { channel, limit }),
   deleteCompetitor: (cid: string) => call<{ ok: boolean }>("DELETE", `/api/competitors/${cid}`),
   voiceAudition: (pid: string, text: string, candidates: AuditionCandidate[]) =>

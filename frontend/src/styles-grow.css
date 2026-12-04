@@ -125,7 +125,7 @@ button.mini {
   border-radius: 6px;
 }
 
-button.link {
+.grow-card .link {
   background: none;
   border: none;
   padding: 2px 0;
@@ -134,9 +134,10 @@ button.link {
   text-decoration: underline;
 }
 
-button.link:hover { color: var(--text); }
+.grow-card .link:hover { color: var(--text); }
 
 /* Competitors */
+.research-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .comp-list li { border-top: 1px solid var(--line); padding: 8px 0; }
 .comp-list li:first-child { border-top: none; }
 .comp-head { display: flex; align-items: center; gap: 6px; }

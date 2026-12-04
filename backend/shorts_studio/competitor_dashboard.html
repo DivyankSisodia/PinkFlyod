@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__TITLE__ · Shorts research</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111315; --panel: #181b1e; --line: #2a2e33;
+      --text: #e6e8ea; --muted: #a4aab0; --accent: #6caaff; --gold: #f5b942;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+    main { max-width: 1280px; margin: auto; padding: 24px; }
+    h1 { font-size: 23px; margin: 0 0 4px; }
+    h2 { font-size: 15px; margin: 0 0 4px; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .sub, .caption { color: var(--muted); font-size: 12px; }
+    .muted { color: var(--muted); font-weight: 400; }
+    #coverage, #note { margin: 3px 0; }
+    #note { color: var(--gold); }
+    .metrics, .insights { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+    .metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .metric, .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+    .metric strong { display: block; font-size: 20px; }
+    .metric:first-child strong { color: var(--accent); }
+    .metric p { margin: 3px 0 0; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .full { grid-column: 1 / -1; }
+    svg { display: block; margin-top: 8px; }
+    svg text { fill: var(--muted); font-size: 11px; }
+    svg a:focus-visible { outline: 2px solid var(--accent); }
+    .controls { display: flex; gap: 8px 14px; flex-wrap: wrap; margin: 10px 0; }
+    label { display: grid; gap: 3px; color: var(--muted); font-size: 12px; }
+    input, select {
+      background: var(--bg); color: var(--text); border: 1px solid var(--line);
+      border-radius: 6px; padding: 6px 9px; font: inherit;
+    }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
+    th button { border: 0; background: none; color: var(--muted); cursor: pointer; font: inherit; padding: 0; }
+    th button:hover, th[aria-sort] button { color: var(--text); }
+    .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .thumb { width: 40px; height: 53px; object-fit: cover; border-radius: 4px; background: var(--line); display: block; }
+    .outlier { font-size: 11px; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; color: var(--gold); white-space: nowrap; }
+    .pagination { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .pagination button { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); padding: 4px 8px; }
+    .pagination button:disabled { color: var(--muted); opacity: 0.55; }
+    .pagination .caption { margin: 0 auto 0 0; }
+    .insights p, #patterns p, #row-count { margin: 5px 0 0; }
+    .caption { margin-top: 8px; }
+    [hidden] { display: none !important; }
+    @media (max-width: 840px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (max-width: 620px) {
+      main { padding: 12px; }
+      .grid, .insights { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1><a id="channel" target="_blank" rel="noopener noreferrer"></a> <small id="handle" class="muted"></small></h1>
+  <p id="coverage" class="sub"></p>
+  <p id="note" class="sub" hidden></p>
+  <div id="metrics" class="metrics"></div>
+  <div id="insights" class="insights"></div>
+  <div id="research" class="grid" hidden>
+    <section class="panel full">
+      <h2>Views per Short over time</h2>
+      <div class="sub">Each dot opens a Short. Gold marks at least 3× the median views.</div>
+      <div id="timeline"></div>
+      <div class="caption">Public YouTube metadata collected with yt-dlp. Newer Shorts have had less time to collect views.</div>
+    </section>
+    <section class="panel full">
+      <h2>Posting heatmap (IST)</h2>
+      <div class="sub">Numbers show Shorts posted. Brighter blue marks higher median views.</div>
+      <div id="heatmap"></div>
+    </section>
+    <section class="panel"><h2>Median views by upload hour (IST)</h2><div id="by-hour"></div></section>
+    <section class="panel"><h2>Median views by Short length</h2><div id="by-length"></div></section>
+    <section class="panel"><h2>Median views by weekday (IST)</h2><div id="by-weekday"></div></section>
+    <section class="panel"><h2>Views vs length</h2><div id="scatter"></div></section>
+    <section id="patterns" class="panel full"><h2>Title and tag patterns</h2></section>
+    <section class="panel full">
+      <h2>Analyzed Shorts</h2>
+      <div class="controls">
+        <label>Search titles<input id="query" type="search" placeholder="Filter titles…"></label>
+        <label>Performance<select id="performance"><option value="">All Shorts</option><option value="out">Outliers only</option><option value="low">Bottom 25%</option></select></label>
+        <label>Upload hour (IST)<select id="hour"><option value="">Any hour</option></select></label>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead><tr>
+            <th scope="col" aria-label="Thumbnail"></th>
+            <th scope="col"><button data-key="title">Title</button></th>
+            <th scope="col" class="number"><button data-key="views">Views</button></th>
+            <th scope="col" class="number"><button data-key="vpd">Views/day</button></th>
+            <th scope="col" class="number"><button data-key="lr">Like %</button></th>
+            <th scope="col" class="number"><button data-key="comments">Comments</button></th>
+            <th scope="col" class="number"><button data-key="dur">Length</button></th>
+            <th scope="col"><button data-key="timestamp">Uploaded (IST)</button></th>
+          </tr></thead>
+          <tbody id="shorts"></tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <p id="row-count" class="caption" aria-live="polite"></p>
+        <button id="previous" type="button">Previous</button>
+        <button id="next" type="button">Next</button>
+      </div>
+      <p class="caption">Views/day is the lifetime average at collection. Like % is likes ÷ views.</p>
+    </section>
+  </div>
+</main>
+<script nonce="__NONCE__">
+const snapshot = __SNAPSHOT__;
+const rows = snapshot.rows;
+const $ = id => document.getElementById(id);
+const number = new Intl.NumberFormat('en-US');
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+const dates = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', month: 'short', day: 'numeric' });
+const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const hourLabel = hour => `${String(hour).padStart(2, '0')}:00`;
+const videoUrl = row => `https://www.youtube.com/shorts/${row.id}`;
+const ordered = values => [...values].sort((a, b) => a - b);
+function median(values) {
+  const sorted = ordered(values);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+$('channel').textContent = snapshot.channel;
+$('channel').href = snapshot.url;
+$('handle').textContent = snapshot.handle || '';
+const total = snapshot.total == null ? '' : ` of ${snapshot.listing_capped ? 'at least ' : ''}${number.format(snapshot.total)} listed`;
+const collected = snapshot.fetched_at ? ` · Snapshot collected ${snapshot.fetched_at}` : '';
+const uploads = rows.map(row => row.ist.slice(0, 10)).sort();
+const span = rows.length ? ` · Uploads ${uploads[0]} to ${uploads.at(-1)}` : '';
+$('coverage').textContent = `${number.format(rows.length)}${total} Shorts analyzed${span}${collected}`;
+$('note').textContent = snapshot.note || '';
+$('note').hidden = !snapshot.note;
+
+function card(container, heading, text, className = 'panel') {
+  const section = document.createElement('section');
+  section.className = className;
+  const title = document.createElement('strong');
+  title.textContent = heading;
+  const detail = document.createElement('p');
+  detail.className = 'sub';
+  detail.textContent = text;
+  section.append(title, detail);
+  $(container).append(section);
+}
+
+function groups(keys, pick) {
+  return keys.map(key => {
+    const sample = rows.filter(row => pick(row) === key).map(row => row.views);
+    return { key, count: sample.length, views: sample.length ? median(sample) : 0 };
+  }).filter(group => group.count);
+}
+
+const svgNs = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, parent, text) {
+  const element = document.createElementNS(svgNs, tag);
+  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
+  if (text !== undefined) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function chart(id, width, height, label) {
+  return svg('svg', { viewBox: `0 0 ${width} ${height}`, width: '100%', role: 'img', 'aria-label': label }, $(id));
+}
+
+function bars(id, data, label) {
+  const width = 560, height = 210, left = 60, right = 10, top = 15, bottom = 36;
+  const plotHeight = height - top - bottom;
+  const max = Math.max(1, ...data.map(group => group.views)) * 1.15;
+  const step = (width - left - right) / data.length;
+  const graph = chart(id, width, height, label);
+  for (let i = 0; i <= 4; i++) {
+    const y = height - bottom - plotHeight * i / 4;
+    svg('line', { x1: left, x2: width - right, y1: y, y2: y, stroke: 'var(--line)' }, graph);
+    svg('text', { x: left - 6, y: y + 4, 'text-anchor': 'end' }, graph, compact.format(max * i / 4));
+  }
+  data.forEach((group, i) => {
+    const h = plotHeight * group.views / max;
+    const x = left + step * (i + 0.15), y = height - bottom - h;
+    const bar = svg('rect', { x, y, width: step * 0.7, height: h, rx: 2, fill: 'var(--accent)' }, graph);
+    svg('title', {}, bar, `${group.key} · ${group.count} Shorts · ${number.format(group.views)} median views`);
+    svg('text', { x: x + step * 0.35, y: y - 4, 'text-anchor': 'middle' }, graph, group.count);
+    svg('text', { x: x + step * 0.35, y: height - bottom + 16, 'text-anchor': 'middle' }, graph, group.key);
+  });
+}
+
+function dots(id, values, formatX, axisLabel, width, height, midpoint, isOutlier) {
+  const left = 78, right = 38, top = 16, bottom = 40;
+  const viewLog = views => Math.log10(Math.max(1, views));
+  const min = Math.floor(Math.min(...rows.map(row => viewLog(row.views))));
+  const max = Math.max(min + 1, Math.ceil(Math.max(...rows.map(row => viewLog(row.views)))));
+  const minX = Math.min(...values), maxX = Math.max(...values);
+  const x = value => minX === maxX ? width / 2 : left + (width - left - right) * (value - minX) / (maxX - minX);
+  const y = log => top + (height - top - bottom) * (max - log) / (max - min);
+  const graph = chart(id, width, height, `Views on a log scale by ${axisLabel.toLowerCase()}`);
+  for (let tick = min; tick <= max; tick++) {
+    svg('line', { x1: left, x2: width - right, y1: y(tick), y2: y(tick), stroke: 'var(--line)' }, graph);
+    svg('text', { x: left - 6, y: y(tick) + 4, 'text-anchor': 'end' }, graph, compact.format(10 ** tick));
+  }
+  const medianY = y(viewLog(midpoint));
+  svg('line', { x1: left, x2: width - right, y1: medianY, y2: medianY, stroke: 'var(--accent)', 'stroke-dasharray': '4 4' }, graph);
+  const ticks = minX === maxX ? [minX] : Array.from({ length: 5 }, (_, i) => minX + (maxX - minX) * i / 4);
+  ticks.forEach(tick => svg('text', { x: x(tick), y: height - 22, 'text-anchor': 'middle' }, graph, formatX(tick)));
+  svg('text', { x: width / 2, y: height - 5, 'text-anchor': 'middle' }, graph, axisLabel);
+  svg('text', { transform: `translate(13 ${height / 2}) rotate(-90)`, 'text-anchor': 'middle' }, graph, 'Views (log scale)');
+  rows.forEach((row, i) => {
+    const title = `${row.title} · ${number.format(row.views)} views · ${row.dur}s · ${row.ist} IST`;
+    const link = svg('a', { href: videoUrl(row), target: '_blank', rel: 'noopener noreferrer', 'aria-label': title, tabindex: -1 }, graph);
+    const out = isOutlier(row);
+    svg('circle', { cx: x(values[i]), cy: y(viewLog(row.views)), r: out ? 5 : 3.5, fill: out ? 'var(--gold)' : 'var(--accent)', opacity: out ? 1 : 0.65 }, link);
+    svg('title', {}, link, title);
+  });
+}
+
+function heatmap(hours) {
+  const width = 1200, left = 46, top = 22, rowHeight = 30;
+  const cellWidth = (width - left - 5) / hours.length;
+  const cells = days.map(day => hours.map(hour => {
+    const sample = rows.filter(row => row.wd === day && row.hour === hour).map(row => row.views);
+    return { day, hour, count: sample.length, views: sample.length ? median(sample) : 0 };
+  }));
+  const max = Math.max(1, ...cells.flat().map(cell => Math.log1p(cell.views)));
+  const graph = chart('heatmap', width, top + rowHeight * days.length + 4, 'Shorts by weekday and upload hour');
+  hours.forEach((hour, i) => svg('text', { x: left + (i + 0.5) * cellWidth, y: 14, 'text-anchor': 'middle' }, graph, hourLabel(hour)));
+  cells.forEach((day, i) => {
+    const y = top + i * rowHeight;
+    svg('text', { x: left - 6, y: y + 18, 'text-anchor': 'end' }, graph, days[i]);
+    day.forEach((cell, j) => {
+      const x = left + j * cellWidth;
+      const rect = svg('rect', { x: x + 1, y, width: cellWidth - 2, height: rowHeight - 2, rx: 4,
+        fill: cell.count ? 'var(--accent)' : 'var(--line)', opacity: cell.count ? 0.15 + 0.65 * Math.log1p(cell.views) / max : 0.5 }, graph);
+      if (!cell.count) return;
+      svg('title', {}, rect, `${cell.day} ${hourLabel(cell.hour)} IST · ${cell.count} Shorts · ${number.format(cell.views)} median views`);
+      svg('text', { x: x + cellWidth / 2, y: y + 18, 'text-anchor': 'middle', 'pointer-events': 'none' }, graph, cell.count);
+    });
+  });
+}
+
+function drawPatterns() {
+  const patterns = snapshot.patterns;
+  const list = pairs => pairs.slice(0, 8).map(([name, count]) => `${name} (${count})`).join(', ');
+  const items = [
+    ['Median title length', `${patterns.title_median_words} words`],
+    ['Common title words', list(patterns.title_words)],
+    ['Title symbols', list(patterns.title_endings)],
+    ['Hashtags', list(patterns.hashtags)],
+    ['Tags', `${patterns.tags_used} of ${rows.length} Shorts${patterns.top_tags.length ? ` · ${list(patterns.top_tags)}` : ''}`],
+  ];
+  for (const [label, value] of items) {
+    if (!value) continue;
+    const line = document.createElement('p');
+    line.textContent = `${label} · ${value}`;
+    $('patterns').append(line);
+  }
+}
+
+function drawTable(hours, isOutlier) {
+  const pageSize = 50;
+  const low = ordered(rows.map(row => row.views))[Math.ceil(rows.length / 4) - 1];
+  for (const hour of hours) $('hour').add(new Option(hourLabel(hour), hour));
+  const headings = [...document.querySelectorAll('button[data-key]')];
+  let sortKey = 'views', direction = -1, page = 0;
+  function draw() {
+    const query = $('query').value.trim().toLocaleLowerCase();
+    const hour = $('hour').value;
+    const performance = $('performance').value;
+    const shown = rows.filter(row => row.title.toLocaleLowerCase().includes(query)
+      && (!hour || row.hour === Number(hour))
+      && (!performance || (performance === 'out' ? isOutlier(row) : row.views <= low)));
+    shown.sort((a, b) => {
+      const first = a[sortKey], second = b[sortKey];
+      if (first == null || second == null) return Number(first == null) - Number(second == null);
+      return (typeof first === 'string' ? first.localeCompare(second) : first - second) * direction;
+    });
+    const body = document.createDocumentFragment();
+    const offset = page * pageSize;
+    const end = Math.min(offset + pageSize, shown.length);
+    for (const row of shown.slice(offset, end)) {
+      const tr = body.appendChild(document.createElement('tr'));
+      const thumb = document.createElement('img');
+      thumb.className = 'thumb';
+      thumb.loading = 'lazy';
+      thumb.alt = '';
+      thumb.addEventListener('error', () => { thumb.src = `https://i.ytimg.com/vi/${row.id}/hqdefault.jpg`; }, { once: true });
+      thumb.src = `https://i.ytimg.com/vi/${row.id}/oar2.jpg`;
+      tr.insertCell().append(thumb);
+      const title = tr.insertCell();
+      const link = title.appendChild(document.createElement('a'));
+      link.href = videoUrl(row);
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = row.title;
+      if (isOutlier(row)) {
+        const tag = document.createElement('span');
+        tag.className = 'outlier';
+        tag.textContent = 'Outlier';
+        title.append(' ', tag);
+      }
+      const values = [number.format(row.views), number.format(row.vpd), row.lr == null ? '—' : row.lr.toFixed(2),
+        number.format(row.comments), `${row.dur}s`, row.ist];
+      values.forEach((value, i) => {
+        const cell = tr.insertCell();
+        if (i < 5) cell.className = 'number';
+        cell.textContent = value;
+      });
+    }
+    $('shorts').replaceChildren(body);
+    $('row-count').textContent = shown.length ? `Showing ${offset + 1}–${end} of ${number.format(shown.length)} Shorts` : 'No matching Shorts';
+    $('previous').disabled = page === 0;
+    $('next').disabled = end >= shown.length;
+    for (const button of headings) {
+      const th = button.closest('th');
+      if (button.dataset.key === sortKey) th.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
+      else th.removeAttribute('aria-sort');
+    }
+  }
+  for (const button of headings) button.addEventListener('click', () => {
+    const key = button.dataset.key;
+    direction = sortKey === key ? -direction : key === 'title' ? 1 : -1;
+    sortKey = key;
+    page = 0;
+    draw();
+  });
+  for (const id of ['query', 'performance', 'hour']) $(id).addEventListener('input', () => { page = 0; draw(); });
+  $('previous').addEventListener('click', () => { page -= 1; draw(); });
+  $('next').addEventListener('click', () => { page += 1; draw(); });
+  draw();
+}
+
+function showResearch() {
+  const views = rows.map(row => row.views);
+  const midpoint = median(views);
+  const isOutlier = row => midpoint > 0 && row.views >= 3 * midpoint;
+  const timestamps = rows.map(row => row.timestamp);
+  const spanDays = (Math.max(...timestamps) - Math.min(...timestamps)) / 86400;
+  card('metrics', compact.format(midpoint), 'Median views per Short', 'metric');
+  card('metrics', snapshot.subs == null ? '—' : compact.format(snapshot.subs), 'Subscribers', 'metric');
+  card('metrics', compact.format(views.reduce((sum, value) => sum + value, 0)), 'Analyzed views', 'metric');
+  card('metrics', `${rows.filter(isOutlier).length} / ${rows.length}`, 'Outliers (≥3× median)', 'metric');
+  card('metrics', spanDays >= 1 ? (rows.length * 7 / spanDays).toFixed(1) : '—', 'Posts per week', 'metric');
+  card('metrics', `${median(rows.map(row => row.dur))}s`, 'Median length', 'metric');
+
+  const hours = ordered(new Set(rows.map(row => row.hour)));
+  const byHour = groups(hours, row => row.hour);
+  const buckets = [[15, '0–14s'], [25, '15–24s'], [35, '25–34s'], [45, '35–44s'], [61, '45–60s'], [Infinity, '61s+']];
+  const lengths = groups(buckets.map(([, label]) => label), row => buckets.find(([end]) => row.dur < end)[1]);
+  const rank = values => [...values].sort((a, b) => b.views - a.views);
+  const bestHour = rank(byHour.filter(group => group.count >= 8))[0];
+  const bestLength = rank(lengths.filter(group => group.count >= 10))[0];
+  const busiest = [...byHour].sort((a, b) => b.count - a.count)[0];
+  const describe = group => `${compact.format(group.views)} median views across ${group.count} Shorts`;
+  card('insights', 'Highest median upload hour', bestHour
+    ? `${hourLabel(bestHour.key)} IST · ${describe(bestHour)}` : 'Needs 8 Shorts in the same hour.');
+  card('insights', 'Highest median length', bestLength ? `${bestLength.key} · ${describe(bestLength)}` : 'Needs 10 Shorts in the same length range.');
+  card('insights', 'Most frequent upload hour', `${hourLabel(busiest.key)} IST · ${busiest.count} Shorts`);
+
+  $('research').hidden = false;
+  dots('timeline', timestamps, t => dates.format(t * 1000), 'Upload date (IST)', 1200, 270, midpoint, isOutlier);
+  heatmap(hours);
+  bars('by-hour', byHour.map(group => ({ ...group, key: hourLabel(group.key).slice(0, 2) })), 'Median views by hour');
+  bars('by-length', lengths, 'Median views by length');
+  bars('by-weekday', groups(days, row => row.wd), 'Median views by weekday');
+  dots('scatter', rows.map(row => row.dur), value => `${number.format(Math.round(value))}s`, 'Length', 560, 210, midpoint, isOutlier);
+  drawPatterns();
+  drawTable(hours, isOutlier);
+}
+
+if (rows.length) showResearch();
+</script>
+</body>
+</html>

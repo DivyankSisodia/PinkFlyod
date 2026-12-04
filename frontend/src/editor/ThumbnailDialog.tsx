@@ -17,7 +17,8 @@ export function ThumbnailDialog({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("")
   const [position, setPosition] = useState<Position>("top")
   const [size, setSize] = useState(1)
-  const [made, setMade] = useState<{ url: string; bytes: number } | null>(null)
+  const [made, setMade] = useState<{ name: string; url: string; bytes: number } | null>(null)
+  const [saved, setSaved] = useState("")
   const [progress, setProgress] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
@@ -58,6 +59,16 @@ export function ThumbnailDialog({ onClose }: { onClose: () => void }) {
     }, 350)
     return () => { live = false; clearTimeout(t) }
   }, [doc.id, frame, text, position, size])
+
+  async function saveToDesktop() {
+    if (!made) return
+    setError("")
+    try {
+      setSaved((await api.saveThumbnail(doc.id, made.name)).path)
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
 
   async function findFrames() {
     setError("")
@@ -121,9 +132,12 @@ export function ThumbnailDialog({ onClose }: { onClose: () => void }) {
           {made ? <img src={made.url} alt="Thumbnail preview" className={busy ? "busy" : ""} data-testid="thumb-preview" />
             : <div className="thumb-empty">{ideas ? "Drawing…" : "Find frames to start"}</div>}
           {made && <div className="row tight">
-            <a className="button primary" href={`${made.url}?download=true`} download data-testid="thumb-download">Download JPG</a>
+            <button className="primary" onClick={() => void saveToDesktop()} disabled={busy} data-testid="thumb-download">
+              Save to Desktop</button>
+            <a href={`${made.url}?download=true`} download className="hint">Download instead</a>
             <span className="hint">1080×1920 · {(made.bytes / 1024).toFixed(0)} KB</span>
           </div>}
+          {saved && <p className="hint" role="status" data-testid="thumb-saved">Saved to {saved}</p>}
           {made && <p className="cap">In the YouTube app, tap the thumbnail while posting the Short and upload this image.</p>}
         </div>
       </div>

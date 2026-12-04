@@ -8,7 +8,6 @@ import os
 import secrets
 import shutil
 import subprocess
-import sys
 import tempfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,9 +17,10 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import __version__
+from . import __version__, desktop
 from .config import FRONTEND_DIST, Settings, load_settings
 from .db import Database
+from .desktop import open_with_os as _open_with_os
 from .ids import new_id
 from .jobs import EventHub, JobError, JobManager
 from .media import importer
@@ -229,7 +229,7 @@ def create_app(settings: Settings | None = None, *, extra_hosts: set[str] | None
         await asyncio.to_thread(importer.ensure_registered, settings, db, jobs, doc)
         statuses = await asyncio.to_thread(check_sources, settings, doc)
         return {"project": doc, "read_only": loaded.read_only, "statuses": statuses,
-                "renders": db.list_renders(pid, limit=10)}
+                "renders": [with_copy(r) for r in db.list_renders(pid, limit=10)]}
 
     @app.put("/api/projects/{pid}")
     async def save_project(pid: str, body: SaveBody):
@@ -297,17 +297,27 @@ def create_app(settings: Settings | None = None, *, extra_hosts: set[str] | None
 
         def work(ctx):
             try:
-                return render_project(settings, db, snapshot, renders_dir, job_id=ctx.job_id, cancel=ctx.cancel,
-                                      progress=ctx.progress)
+                result = render_project(settings, db, snapshot, renders_dir, job_id=ctx.job_id, cancel=ctx.cancel,
+                                        progress=ctx.progress)
             except RenderError as e:
                 raise JobError(str(e), {"issues": e.issues, "verify": e.verify}) from e
+            final = Path(result["path"])
+            try:
+                copy_path = desktop.save_copy(settings, final, final.name, unique=False)
+                result["desktop_path"] = str(copy_path) if copy_path else None
+            except OSError as e:
+                result["desktop_path"] = None
+                result["warnings"].append({"code": "desktop_copy_failed", "severity": "warning", "path": "",
+                                           "scene_id": None, "message": f"The export is saved in the app, but "
+                                           f"copying it to {settings.save_dir} failed: {e.strerror or e}"})
+            return result
         job_id = jobs.submit("render", work, project_id=pid)
         return {"job_id": job_id}
 
     @app.get("/api/projects/{pid}/renders")
     def list_renders(pid: str):
         load(pid)
-        return {"renders": db.list_renders(pid)}
+        return {"renders": [with_copy(r) for r in db.list_renders(pid)]}
 
     # ── relink ───────────────────────────────────────────────────────────
     @app.post("/api/relink/check")
@@ -394,6 +404,10 @@ def create_app(settings: Settings | None = None, *, extra_hosts: set[str] | None
         r = db.get_render(render_id)
         if r is None:
             raise HTTPException(404, "Unknown render.")
+        return with_copy(r)
+
+    def with_copy(r: dict) -> dict:
+        r["desktop_path"] = desktop.saved_render(settings, r["path"])
         return r
 
     @app.get("/api/renders/{render_id}")
@@ -418,6 +432,9 @@ def create_app(settings: Settings | None = None, *, extra_hosts: set[str] | None
     @app.post("/api/renders/{render_id}/reveal")
     def reveal_render(render_id: str):
         r = render_row(render_id)
+        if r["desktop_path"]:                    # the copy the user sees on their Desktop
+            _open_with_os(Path(r["desktop_path"]), reveal=True)
+            return {"ok": True}
         if not r["exists"]:
             raise HTTPException(404, "The file was moved or deleted.")
         _open_with_os(Path(r["path"]), reveal=True)
@@ -475,14 +492,3 @@ def create_app(settings: Settings | None = None, *, extra_hosts: set[str] | None
 
     return app
 
-
-def _open_with_os(path: Path, *, reveal: bool) -> None:
-    if sys.platform == "win32":
-        if reveal:
-            subprocess.Popen(["explorer", f"/select,{path}"])
-        else:
-            os.startfile(str(path))  # noqa: S606 - a render id was resolved to a file the app wrote
-    elif sys.platform == "darwin":
-        subprocess.Popen(["open", "-R", str(path)] if reveal else ["open", str(path)])
-    else:
-        subprocess.Popen(["xdg-open", str(path.parent if reveal else path)])

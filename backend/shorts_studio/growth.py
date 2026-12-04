@@ -15,6 +15,7 @@ import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
 from zoneinfo import ZoneInfo
 
 from .config import Settings
@@ -26,11 +27,13 @@ DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 MIN_AGE_DAYS = 3
 OUTLIER_LIFT = 3.0            # a Short with 3x the channel's median views or more
 DEFAULT_LIMIT = 60
-MAX_LIMIT = 150
+MAX_LIMIT = 300
+LISTING_LIMIT = 450
 DURATION_BUCKETS = [(0, 15), (15, 25), (25, 35), (35, 45), (45, 61), (61, 181)]
 CHANNEL_ID = re.compile(r"UC[0-9A-Za-z_-]{22}")
 STOP = set("the a an to of for and in on is this his her was with he she they it that be at by not so us than "
            "you your my me i we our him them their its".split())
+_fetch_save_lock = Lock()
 
 
 class GrowthError(Exception):
@@ -52,7 +55,7 @@ def channel_url(text: str) -> str:
         return f"https://www.youtube.com/channel/{text}/shorts"
     if re.fullmatch(r"@[\w.\-]{2,100}", text):
         return f"https://www.youtube.com/{text}/shorts"
-    m = re.match(r"^(?:https?://)?(?:www\.|m\.)?youtube\.com/(@[\w.\-]{2,100}|channel/UC[0-9A-Za-z_-]{22}|c/[\w.\-]+|user/[\w.\-]+)",
+    m = re.match(r"^(?:https?://)?(?:www\.|m\.)?youtube\.com/(@[\w.\-]{2,100}|channel/UC[0-9A-Za-z_-]{22}|c/[\w.\-]+|user/[\w.\-]+)(?=[/?#]|$)",
                  text)
     if not m:
         raise GrowthError("That isn't a YouTube channel link. Use a link like youtube.com/@name or a channel ID.")
@@ -112,6 +115,13 @@ def _short_row(info: dict) -> dict | None:
             "description": (info.get("description") or "")[:600], "tags": list(info.get("tags") or [])[:40]}
 
 
+def _saved_shorts(settings: Settings, cid: str) -> dict[str, dict]:
+    try:
+        return {short["id"]: short for short in load(settings, cid).get("shorts", [])}
+    except GrowthError:
+        return {}
+
+
 def fetch(settings: Settings, link: str, ctx: JobContext, limit: int = DEFAULT_LIMIT, delay_s: float = 1.2) -> dict:
     """List a channel's Shorts, then read full metadata for the newest ``limit`` of them (one at a time, politely).
 
@@ -125,7 +135,7 @@ def fetch(settings: Settings, link: str, ctx: JobContext, limit: int = DEFAULT_L
     ctx.progress(3, "Listing the channel's Shorts")
     base = {"quiet": True, "no_warnings": True, "logger": _Quiet(), "skip_download": True}
     try:
-        with YoutubeDL({**base, "extract_flat": "in_playlist", "playlistend": MAX_LIMIT * 3}) as y:
+        with YoutubeDL({**base, "extract_flat": "in_playlist", "playlistend": LISTING_LIMIT}) as y:
             listing = y.extract_info(url, download=False)
     except DownloadError as e:
         raise JobError(f"Couldn't read that channel's Shorts: {str(e).removeprefix('ERROR: ')[:200]}") from None
@@ -135,13 +145,10 @@ def fetch(settings: Settings, link: str, ctx: JobContext, limit: int = DEFAULT_L
         raise JobError("YouTube didn't return a channel ID for that link.")
     if not entries:
         raise JobError("That channel has no public Shorts.")
-    try:
-        old = {s["id"]: s for s in load(settings, cid).get("shorts", [])}
-    except GrowthError:
-        old = {}
-
-    flat_views = {e["id"]: int(e.get("view_count") or 0) for e in entries}
-    wanted = [e["id"] for e in entries[:limit]]
+    old = _saved_shorts(settings, cid)
+    flat_views = {e["id"]: int(e["view_count"]) for e in entries if e.get("view_count") is not None}
+    listed = list(dict.fromkeys(e["id"] for e in entries))
+    wanted = sorted(listed[:limit], key=lambda vid: vid in old)  # fill gaps before re-reading saved Shorts
     shorts: dict[str, dict] = {}
     refused = 0
     note = ""
@@ -150,34 +157,41 @@ def fetch(settings: Settings, link: str, ctx: JobContext, limit: int = DEFAULT_L
             ctx.cancel.check("competitor fetch")
             ctx.progress(5 + 90 * i / len(wanted), f"Reading Short {i + 1} of {len(wanted)}")
             try:
-                row = _short_row(y.extract_info(f"https://www.youtube.com/shorts/{vid}", download=False))
+                info = y.extract_info(f"https://www.youtube.com/shorts/{vid}", download=False)
+                if info and info.get("view_count") is None and vid in flat_views:
+                    info["view_count"] = flat_views[vid]
+                row = _short_row(info) if info else None
                 refused = 0
             except DownloadError as e:
                 row = None
-                refused += 1
-                if "not a bot" in str(e) or "Sign in" in str(e):
-                    if refused >= 4:
-                        note = (f"YouTube started asking for a sign-in after {i - 3} Shorts. Saved what was read; "
-                                "refresh later to fill in the rest.")
-                        break
+                blocked = "not a bot" in str(e).lower() or "sign in" in str(e).lower()
+                refused = refused + 1 if blocked else 0
+                if refused >= 4:
+                    note = "YouTube asked for a sign-in. A later refresh will try missing Shorts first."
+                    break
             if row:
                 shorts[vid] = row
-            elif vid in old:                         # keep the older reading, with the fresher view count
-                shorts[vid] = {**old[vid], "views": flat_views.get(vid) or old[vid]["views"]}
             if delay_s:
                 time.sleep(delay_s)
-    for vid, row in old.items():                     # Shorts beyond this run's window stay in the history
-        shorts.setdefault(vid, {**row, "views": flat_views.get(vid) or row["views"]})
-    if not shorts:
-        raise JobError(note or "YouTube didn't return details for any of this channel's Shorts. Try again later.")
 
-    data = {"channel_id": cid, "title": listing.get("channel") or listing.get("title") or cid,
-            "handle": listing.get("uploader_id") or "", "subscribers": listing.get("channel_follower_count"),
-            "url": f"https://www.youtube.com/channel/{cid}", "total_shorts": len(entries),
-            "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "status": "partial" if note else "complete", "note": note,
-            "shorts": sorted(shorts.values(), key=lambda s: -s["timestamp"])}
-    save(settings, data)
+    ctx.cancel.check("competitor fetch")
+    with _fetch_save_lock:
+        # Merge with the latest saved snapshot so concurrent fetches keep all newly collected rows.
+        for vid, row in _saved_shorts(settings, cid).items():
+            shorts.setdefault(vid, {**row, "views": flat_views.get(vid, row["views"])})
+        if not shorts:
+            raise JobError(note or "YouTube didn't return details for any of this channel's Shorts. Try again later.")
+        missing = sum(vid not in shorts for vid in wanted)
+        if missing:
+            note = f"Full details are missing for {missing} of {len(wanted)} requested Shorts. {note}".strip()
+        data = {"channel_id": cid, "title": listing.get("channel") or listing.get("title") or cid,
+                "handle": listing.get("uploader_id") or "", "subscribers": listing.get("channel_follower_count"),
+                "url": f"https://www.youtube.com/channel/{cid}", "total_shorts": len(listed),
+                "listing_capped": len(entries) >= LISTING_LIMIT,
+                "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "status": "partial" if note else "complete", "note": note,
+                "shorts": sorted(shorts.values(), key=lambda s: -s["timestamp"])}
+        save(settings, data)
     ctx.progress(98, "Working out what performs")
     return summary(data)
 

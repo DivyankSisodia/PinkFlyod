@@ -48,6 +48,7 @@ def test_channel_links_become_shorts_tab_urls():
     assert growth.channel_url("@Mindovashorts") == "https://www.youtube.com/@Mindovashorts/shorts"
     assert growth.channel_url(f"https://www.youtube.com/channel/{CID}") == f"https://www.youtube.com/channel/{CID}/shorts"
     assert growth.channel_url("youtube.com/@abc.def/videos") == "https://www.youtube.com/@abc.def/shorts"
+    assert growth.channel_url("https://www.youtube.com/@Najis_edits353") == "https://www.youtube.com/@Najis_edits353/shorts"
     for bad in ("", "https://example.com/@x", "https://www.youtube.com/watch?v=abc"):
         with pytest.raises(growth.GrowthError):
             growth.channel_url(bad)
@@ -87,6 +88,7 @@ def test_competitor_routes_list_and_remove_saved_channels(client, settings):
     growth.save(settings, channel([short(i, 1_000 + i, ist(1 + i, 16)) for i in range(5)]))
     r = client.get("/api/competitors").json()
     assert [c["channel_id"] for c in r["competitors"]] == [CID] and r["insights"]["channels"] == 1
+    assert r["dashboard_max_shorts"] == 300
     assert client.get(f"/api/competitors/{CID}").json()["analysis"]["count"] == 5
     assert client.post("/api/competitors", json={"channel": "https://example.com"}).status_code == 422
     assert client.get("/api/competitors/not-an-id").status_code == 404
@@ -94,7 +96,32 @@ def test_competitor_routes_list_and_remove_saved_channels(client, settings):
     assert client.get("/api/competitors").json()["competitors"] == []
 
 
-def test_fetch_keeps_what_it_read_when_youtube_asks_for_a_sign_in(settings, monkeypatch):
+def test_dashboard_reads_the_full_saved_snapshot_and_escapes_titles(client, settings):
+    title = "Example </script><script>newChannel()</script> __NONCE__"
+    rows = [short(i, i, ist(1 + i % 30, 18), title=title if i == 0 else None) for i in range(31)]
+    saved = channel(rows, title=title)
+    saved.update(subscribers=None, status="partial", note="Coverage is limited", total_shorts=78)
+    growth.save(settings, saved)
+
+    url = f"/api/competitors/{CID}/dashboard"
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert response.headers["cache-control"] == "no-store"
+    assert "sandbox allow-scripts" in response.headers["content-security-policy"]
+    assert "<script>newChannel()" not in response.text
+    payload = response.text.split("const snapshot = ", 1)[1].split(";\nconst rows", 1)[0]
+    snapshot = json.loads(payload)
+    assert snapshot["channel"] == title and snapshot["rows"][0]["title"] == title
+    assert len(snapshot["rows"]) == 31 and snapshot["total"] == 78 and snapshot["subs"] is None
+    assert snapshot["rows"][0]["hour"] == 18 and snapshot["rows"][0]["lr"] is None
+    assert snapshot["note"] == "Coverage is limited"
+
+    growth.remove(settings, CID)
+    assert client.get(url).status_code == 404
+
+
+def test_fetch_keeps_what_it_read_when_youtube_asks_for_a_sign_in(client, settings, monkeypatch):
     import yt_dlp
     from yt_dlp.utils import DownloadError
 
@@ -110,6 +137,10 @@ def test_fetch_keeps_what_it_read_when_youtube_asks_for_a_sign_in(settings, monk
 
     entries = [{"id": f"v{i:010d}", "view_count": 100 * (i + 1)} for i in range(12)]
 
+    requested = []
+    blocked_from = 3
+    other_cid = "UCDlVQPOXG7bp4XRFIfDZ0hg"
+
     class FakeYDL:
         def __init__(self, opts): self.opts = opts
         def __enter__(self): return self
@@ -117,9 +148,12 @@ def test_fetch_keeps_what_it_read_when_youtube_asks_for_a_sign_in(settings, monk
 
         def extract_info(self, url, download=False):
             if url.endswith("/shorts") and "/shorts/" not in url:
+                if "/@Najis_edits353/" in url:
+                    return {"channel_id": other_cid, "channel": "Najis Parvin", "entries": entries[:5]}
                 return {"channel_id": CID, "channel": "Mindova", "uploader_id": "@m", "entries": entries}
             vid = url.rsplit("/", 1)[1]
-            if int(vid[1:]) >= 3:
+            requested.append(vid)
+            if int(vid[1:]) >= blocked_from:
                 raise DownloadError("Sign in to confirm you're not a bot")
             return {"id": vid, "title": "t", "view_count": 5, "timestamp": ist(5, 16), "duration": 18}
 
@@ -128,6 +162,19 @@ def test_fetch_keeps_what_it_read_when_youtube_asks_for_a_sign_in(settings, monk
     assert s["status"] == "partial" and "sign-in" in s["note"]
     saved = growth.load(settings, CID)
     assert len(saved["shorts"]) == 3 and saved["total_shorts"] == 12
+
+    requested.clear()
+    blocked_from = 12
+    s = growth.fetch(settings, "https://www.youtube.com/@Mindovashorts", Ctx(), limit=300, delay_s=0)
+    assert requested[0] == entries[3]["id"]
+    assert s["status"] == "complete" and s["analysis"]["count"] == 12
+
+    fetch = growth.fetch
+    monkeypatch.setattr(growth, "fetch", lambda settings, link, ctx, limit: fetch(settings, link, ctx, limit, delay_s=0))
+    job = wait(client, client.post("/api/competitors", json={"channel": "https://www.youtube.com/@Najis_edits353", "limit": 300}))
+    assert job["status"] == "done" and job["result"]["channel_id"] == other_cid
+    dashboard = client.get(f"/api/competitors/{other_cid}/dashboard")
+    assert dashboard.status_code == 200 and "<title>Najis Parvin · Shorts research</title>" in dashboard.text
 
 
 def test_intro_model_is_a_saved_setting(client):

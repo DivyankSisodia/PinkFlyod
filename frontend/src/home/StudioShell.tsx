@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react"
 import { WorkspaceIcon } from "./WorkspaceIcon"
 import "./workspace.css"
 
-type Page = "home" | "gameplay" | "settings" | "activity"
+type Page = "home" | "gameplay" | "settings" | "activity" | "research"
 
 function jumpTo(id: string) {
   const target = document.getElementById(id)
@@ -13,7 +13,9 @@ function jumpTo(id: string) {
 export function StudioShell({ page, children, onFilesDrop }: {
   page: Page; children: ReactNode; onFilesDrop?: (files: FileList) => void
 }) {
-  const labels = { home: "New short", gameplay: "Gameplay library", activity: "Activity", settings: "AI settings" }
+  const labels = {
+    home: "New short", gameplay: "Gameplay library", activity: "Activity", settings: "AI settings", research: "Channel research",
+  }
   const hash = location.hash
   useEffect(() => {
     if (page !== "home") window.scrollTo(0, 0)
@@ -50,6 +52,9 @@ export function StudioShell({ page, children, onFilesDrop }: {
           <a href="#/recent" aria-current={page === "home" && hash === "#/recent" ? "page" : undefined}
             onClick={() => page === "home" && jumpTo("recent-projects")}>
             <WorkspaceIcon name="recent" size={18} /> Recent projects
+          </a>
+          <a href="#/research" aria-current={page === "research" ? "page" : undefined}>
+            <WorkspaceIcon name="research" size={18} /> Channel research
           </a>
           <a href="#/activity" aria-current={page === "activity" ? "page" : undefined}>
             <WorkspaceIcon name="activity" size={18} /> Activity

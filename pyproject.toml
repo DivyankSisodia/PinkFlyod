@@ -47,6 +47,7 @@ where = ["backend"]
 include = ["shorts_studio", "shorts_studio.*"]
 
 [tool.setuptools.package-data]
+"shorts_studio" = ["competitor_dashboard.html"]
 "shorts_studio.speech" = ["*.ps1"]
 
 [tool.pytest.ini_options]

@@ -186,6 +186,8 @@ export interface RenderRecord {
   verify: VerifyReport
   warnings: Issue[]
   exists: boolean
+  /** The copy in the save folder (the Desktop), when it is still there. */
+  desktop_path?: string | null
 }
 
 export interface Job {

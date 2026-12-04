@@ -22,6 +22,8 @@ class Settings:
     data_dir: Path
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
+    # Where exports and saved thumbnails get a copy for the user (the Desktop). None: keep them in the app only.
+    save_dir: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -99,4 +101,5 @@ def load_settings() -> Settings:
     data = Path(os.environ.get("SHORTS_STUDIO_DATA") or (REPO_ROOT / "data")).resolve()
     host = os.environ.get("SHORTS_STUDIO_HOST", DEFAULT_HOST)
     port = int(os.environ.get("SHORTS_STUDIO_PORT", DEFAULT_PORT))
-    return Settings(data_dir=data, host=host, port=port)
+    save = Path(os.environ.get("SHORTS_STUDIO_SAVE_DIR") or (Path.home() / "Desktop")).expanduser().resolve()
+    return Settings(data_dir=data, host=host, port=port, save_dir=save)
