@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, mediaUrl, rasterUrl, sfxUrl, takeUrl } from "../api"
 import { even, place } from "../model/geometry"
+import { type Watermark, watermarkBox } from "../model/watermark"
 import * as ops from "../model/ops"
 import type { Project, Rect, ResolvedLayer, ResolvedScene, Timeline } from "../model/types"
 import { useEditor } from "../state/editor"
@@ -62,6 +63,7 @@ function liveLayer(doc: Project | null, scene: ResolvedScene, layer: ResolvedLay
 
 const mediaKey = (sid: string, slot: Slot) => `${sid}|${slot}`
 
+
 export function Player({ projectId }: { projectId: string }) {
   const doc = useEditor((s) => s.doc)
   const timeline = useEditor((s) => s.timeline)
@@ -85,12 +87,17 @@ export function Player({ projectId }: { projectId: string }) {
   const tlRef = useRef(timeline)
   const scheduledFor = useRef<Timeline | null>(null)
   const resolvedAnchorY = useRef(doc?.captions.anchor_y ?? 0.72)
+  const resolvedWatermark = useRef<Watermark | null>(doc?.overlays.watermark ?? null)
   const drag = useRef<
     | { kind: "layer"; x: number; y: number; fx: number; fy: number; scene: string; slot: Slot; layer: ResolvedLayer }
     | { kind: "caption"; startY: number; startAnchor: number }
+    | { kind: "watermark"; startX: number; startY: number; startCx: number; startCy: number }
     | null
   >(null)
   const [hoverCaption, setHoverCaption] = useState(false)
+  const [hoverWatermark, setHoverWatermark] = useState(false)
+  const hoverWatermarkRef = useRef(false)
+  hoverWatermarkRef.current = hoverWatermark
   const [playing, setPlaying] = useState(false)
   const [showSafe, setShowSafe] = useState(true)
   const [exact, setExact] = useState<{ url: string; t: number } | null>(null)
@@ -103,7 +110,10 @@ export function Player({ projectId }: { projectId: string }) {
 
   // Track the anchor_y that the current timeline's caption rasters were rendered at.
   useEffect(() => {
-    if (timeline) resolvedAnchorY.current = docRef.current?.captions.anchor_y ?? 0.72
+    if (timeline) {
+      resolvedAnchorY.current = docRef.current?.captions.anchor_y ?? 0.72
+      resolvedWatermark.current = docRef.current?.overlays.watermark ?? null
+    }
   }, [timeline])
 
   // Keep one media element per (source, slot) the timeline uses, and load every overlay image and sound.
@@ -498,8 +508,31 @@ export function Player({ projectId }: { projectId: string }) {
         ctx.restore()
       }
     }
+    // The watermark raster is drawn where the last resolve put it; shift it to the live position while dragging.
+    const liveWm = docRef.current?.overlays.watermark ?? null
+    const oldWm = resolvedWatermark.current
+    let wmDx = 0
+    let wmDy = 0
+    if (liveWm && oldWm && liveWm.text === oldWm.text && (liveWm.size_px ?? 0) === (oldWm.size_px ?? 0)) {
+      const a = watermarkBox(tl, liveWm)
+      const b = watermarkBox(tl, oldWm)
+      wmDx = (a.cx - b.cx) * k
+      wmDy = (a.cy - b.cy) * k
+    }
     for (const o of tl.overlays) {
-      if (t >= o.start_s && t < o.end_s && drawRaster(ctx, o.raster, 0, 0, VIEW_W, VIEW_H)) drawnOverlays.push(o.kind)
+      const isWm = o.kind === "watermark"
+      if (t >= o.start_s && t < o.end_s &&
+        drawRaster(ctx, o.raster, isWm ? wmDx : 0, isWm ? wmDy : 0, VIEW_W, VIEW_H)) drawnOverlays.push(o.kind)
+    }
+    if (liveWm && !playingRef.current && tl.overlays.some((o) => o.kind === "watermark")) {
+      const box = watermarkBox(tl, liveWm)
+      const active = hoverWatermarkRef.current || drag.current?.kind === "watermark"
+      ctx.save()
+      ctx.setLineDash([4, 3])
+      ctx.strokeStyle = active ? "rgba(255, 225, 26, 0.85)" : "rgba(255, 225, 26, 0.35)"
+      ctx.lineWidth = 1.5
+      ctx.strokeRect((box.cx - box.w / 2) * k - 6, (box.cy - box.h / 2) * k - 4, box.w * k + 12, box.h * k + 8)
+      ctx.restore()
     }
     for (const [key, m] of media.current) {
       if (!active.has(key) && m.el instanceof HTMLVideoElement && !m.el.paused) m.el.pause()
@@ -531,7 +564,14 @@ export function Player({ projectId }: { projectId: string }) {
     return px >= sa.x && px <= sa.x + sa.w && Math.abs(py - cy) <= 90
   }
 
-  // Drag captions vertically to place subtitles, or drag the picture to move the crop of the layer under the pointer.
+  function isWatermarkHit(tl: Timeline, d: Project, px: number, py: number): boolean {
+    const wm = d.overlays.watermark
+    if (!wm || !tl.overlays.some((o) => o.kind === "watermark")) return false
+    const b = watermarkBox(tl, wm)
+    return Math.abs(px - b.cx) <= b.w / 2 + 16 && Math.abs(py - b.cy) <= b.h / 2 + 16
+  }
+
+  // Drag the watermark anywhere, drag captions vertically to place subtitles, or drag the picture to move the crop of the layer under the pointer.
   function onPointerDown(e: React.PointerEvent<HTMLCanvasElement>) {
     const tl = tlRef.current
     const d = docRef.current
@@ -542,6 +582,13 @@ export function Player({ projectId }: { projectId: string }) {
     const toOut = tl.output.width / box.width
     const px = (e.clientX - box.left) * toOut
     const py = (e.clientY - box.top) * toOut
+    if (isWatermarkHit(tl, d, px, py)) {
+      const b = watermarkBox(tl, d.overlays.watermark!)
+      drag.current = { kind: "watermark", startX: e.clientX, startY: e.clientY, startCx: b.cx, startCy: b.cy }
+      e.currentTarget.setPointerCapture(e.pointerId)
+      beginGesture()
+      return
+    }
     if (isCaptionHit(tl, d, px, py)) {
       drag.current = { kind: "caption", startY: e.clientY, startAnchor: d.captions.anchor_y }
       e.currentTarget.setPointerCapture(e.pointerId)
@@ -573,9 +620,24 @@ export function Player({ projectId }: { projectId: string }) {
       if (tl && d) {
         const px = (e.clientX - rect.left) * toOut
         const py = (e.clientY - rect.top) * toOut
-        const hit = isCaptionHit(tl, d, px, py)
+        const wmHit = isWatermarkHit(tl, d, px, py)
+        const hit = !wmHit && isCaptionHit(tl, d, px, py)
+        if (wmHit !== hoverWatermark) setHoverWatermark(wmHit)
         if (hit !== hoverCaption) setHoverCaption(hit)
       }
+      return
+    }
+    if (g.kind === "watermark") {
+      const wm = d?.overlays.watermark
+      if (!tl || !wm) return
+      // Anywhere on the frame, safe area or not. Keep the whole text on screen, as the export does.
+      const W = tl.output.width
+      const H = tl.output.height
+      const { w, h } = watermarkBox(tl, wm)
+      const cx = Math.min(Math.max(g.startCx + (e.clientX - g.startX) * toOut, w / 2), W - w / 2)
+      const cy = Math.min(Math.max(g.startCy + (e.clientY - g.startY) * toOut, h / 2), H - h / 2)
+      const anchor = { x: cx / W, y: cy / H }
+      apply((draft) => ops.setWatermarkPlacement(draft, { anchor }))
       return
     }
     if (g.kind === "caption") {
@@ -655,10 +717,10 @@ export function Player({ projectId }: { projectId: string }) {
     <div className="player">
       <div className="player-stage">
         <canvas ref={canvasRef} width={VIEW_W} height={VIEW_H} className="player-canvas" data-testid="preview-canvas"
-          style={{ cursor: hoverCaption ? "ns-resize" : undefined }}
+          style={{ cursor: hoverWatermark ? "move" : hoverCaption ? "ns-resize" : undefined }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
-          onPointerLeave={() => setHoverCaption(false)} onPointerCancel={onPointerUp}
-          title={hoverCaption ? "Drag up or down to move captions" : "Drag to move the crop"} />
+          onPointerLeave={() => { setHoverCaption(false); setHoverWatermark(false) }} onPointerCancel={onPointerUp}
+          title={hoverWatermark ? "Drag to move the watermark" : hoverCaption ? "Drag up or down to move captions" : "Drag to move the crop"} />
         {exact && (
           <div className="exact">
             <div className="exact-head">

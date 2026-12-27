@@ -224,6 +224,8 @@ describe("Phase 2 edits", () => {
       ops.setTitleBar(d, "Top 3 funniest gaming fails")
       ops.setHook(d, "Number 1 is unreal", 2)
       ops.setWatermark(d, "@mychannel")
+      ops.setWatermarkPlacement(d, { anchor: { x: 1.4, y: -0.2 }, size_px: 500 })
+      ops.setWatermark(d, "@mychannel2")
       ops.setLabel(d, "scn_01JDXRANK1BOSS", { text: "  " })
     })
     expectValid(doc)
@@ -236,6 +238,7 @@ describe("Phase 2 edits", () => {
     expect(doc.captions.style.text.font_size_px).toBe(160)
     expect(ops.sceneById(doc, "scn_01JDXRANK2LADDER").overlays.reddit_card?.metrics).toEqual({ upvotes: null, comments: null })
     expect(ops.sceneById(doc, "scn_01JDXRANK1BOSS").overlays.label.text).toBeNull()
+    expect(doc.overlays.watermark).toMatchObject({ text: "@mychannel2", anchor: { x: 1, y: 0 }, size_px: 120 })
   })
   it("adds narrated and text-card scenes after the selected one", () => {
     const doc = produce(example("narrated-explainer"), (d) => {

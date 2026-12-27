@@ -18,6 +18,9 @@ dependencies = [
     "pillow>=10.4",
     "edge-tts>=7.0",
     "yt-dlp[default]>=2026.11.23",
+    "google-api-python-client>=2.100",
+    "google-auth>=2.30",
+    "google-auth-oauthlib>=1.2",
 ]
 
 [project.optional-dependencies]

@@ -4,9 +4,20 @@ import { useEffect, useState } from "react"
 import { api, type ProviderOption, type VoiceProvider } from "../../api"
 import * as ops from "../../model/ops"
 import type { VoiceOption } from "../../model/types"
+import { spotInFrame } from "../../model/watermark"
 import { useEditor } from "../../state/editor"
 import { generateAllNeeded, loadVoices, sortVoices, takeState } from "../../state/narration"
 import { Choice, Section, Slider, TextField, dbFmt, secFmt } from "./controls"
+
+// Spots inside the Shorts safe area, as fractions of it; 0 and 1 mean "against that edge". They are turned into
+// frame fractions when picked, since a placed watermark's anchor is a fraction of the whole frame.
+const WATERMARK_SPOTS = [
+  { label: "Top left", anchor: { x: 0, y: 0 } },
+  { label: "Top right", anchor: { x: 1, y: 0 } },
+  { label: "Centre", anchor: { x: 0.5, y: 0.5 } },
+  { label: "Bottom left", anchor: { x: 0, y: 1 } },
+  { label: "Bottom right", anchor: { x: 1, y: 1 } },
+]
 
 export function ProjectSection() {
   const doc = useEditor((s) => s.doc)!
@@ -22,7 +33,7 @@ export function ProjectSection() {
     ? doc.voice.provider : null
   const narrated = doc.scenes.filter((s) => s.narration)
   const needing = narrated.filter((s) => ["missing", "stale"].includes(takeState(s.id))).length
-  useEditor((s) => s.timeline)
+  const timeline = useEditor((s) => s.timeline)
   useEditor((s) => s.takeJobs)
 
   useEffect(() => {
@@ -279,6 +290,26 @@ export function ProjectSection() {
         )}
         <TextField value={doc.overlays.watermark?.text ?? ""} label="Watermark" placeholder="Watermark (e.g. @yourchannel)"
           testid="watermark" maxLength={40} onCommit={(v) => apply((d) => ops.setWatermark(d, v))} />
+        {doc.overlays.watermark && (
+          <>
+            <Slider label="Watermark size" value={doc.overlays.watermark.size_px ?? ops.WATERMARK_DEFAULT_SIZE}
+              min={16} max={120} step={1} testid="watermark-size" fmt={(v) => `${Math.round(v)} px`}
+              onChange={(v) => apply((d) => ops.setWatermarkPlacement(d, { size_px: v }))} />
+            <Slider label="Watermark opacity" value={doc.overlays.watermark.opacity} min={0.1} max={1} step={0.05}
+              testid="watermark-opacity" fmt={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => apply((d) => ops.setWatermark(d, d.overlays.watermark!.text, v))} />
+            <div className="row wrap" data-testid="watermark-positions">
+              {WATERMARK_SPOTS.map((p) => (
+                <button key={p.label} disabled={!timeline} onClick={() => timeline && apply((d) =>
+                  ops.setWatermarkPlacement(d, { anchor: spotInFrame(timeline, d.overlays.watermark!, p.anchor) }))}>
+                  {p.label}
+                </button>
+              ))}
+              <button onClick={() => apply((d) => ops.resetWatermarkPlacement(d))} data-testid="watermark-reset">Reset</button>
+            </div>
+            <div className="hint">Drag the watermark anywhere on the video, including outside the Shorts safe area, or pick a spot inside it.</div>
+          </>
+        )}
       </Section>
       {busy && <p className="hint">{busy}</p>}
       {message && <p className="error-text">{message}</p>}

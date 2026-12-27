@@ -791,6 +791,21 @@ style: TextStyle
 watermark: (null | {
 text: string
 opacity: Unit
+/**
+ * Watermark font family (bundled slug, e.g. pacifico). Missing = Inter.
+ */
+font_family?: string
+/**
+ * Centre of the watermark as a fraction of the whole frame; it may sit outside the Shorts safe area. Missing = bottom centre of the safe area.
+ */
+anchor?: {
+x: Unit
+y: Unit
+}
+/**
+ * Font size at output resolution. Missing = 34.
+ */
+size_px?: number
 })
 }
 /**

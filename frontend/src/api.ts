@@ -79,6 +79,38 @@ export type GrowthInsights = {
   next_slot?: { at: string; label: string; median_lift: number } | null
   outliers?: { id: string; title: string; channel: string; views: number; lift: number; duration_s: number }[]
 }
+export type AnalyticsBreakdown = { views: number; minutes_watched: number }
+export type ChannelAnalyticsData = {
+  channel: { id: string; title: string; handle: string; avatar_url: string | null; subscribers: number | null; total_views: number }
+  period: { days: number; start_date: string; end_date: string }
+  totals: {
+    views: number; minutes_watched: number; average_view_duration_s: number; average_view_percentage: number;
+    likes: number; comments: number; shares: number; subscribers_gained: number; subscribers_lost: number; subscribers_net: number
+  }
+  daily: { date: string; views: number; minutes_watched: number; average_view_duration_s: number; subscribers_gained: number; subscribers_lost: number }[]
+  top_videos: {
+    id: string; title: string; thumbnail_url: string | null; views: number; minutes_watched: number;
+    average_view_duration_s: number; average_view_percentage: number; likes: number; comments: number; shares: number; subscribers_gained: number
+  }[]
+  traffic_sources: ({ source: string } & AnalyticsBreakdown)[]
+  playback_locations: ({ location: string } & AnalyticsBreakdown)[]
+  subscribed_status: ({ status: string } & AnalyticsBreakdown)[]
+  devices: ({ device: string } & AnalyticsBreakdown)[]
+  content_types: ({ type: string } & AnalyticsBreakdown)[]
+  geographies: ({ country: string } & AnalyticsBreakdown)[]
+  demographics: { age_group: string; gender: string; viewer_percentage: number }[]
+}
+export type ChannelVideoData = {
+  video: {
+    id: string; title: string; thumbnail_url: string | null; published_at: string | null; duration_s: number;
+    view_count: number; like_count: number; comment_count: number
+  }
+  period: { days: number; start_date: string; end_date: string }
+  totals: ChannelAnalyticsData["totals"]
+  daily: ChannelAnalyticsData["daily"]
+  traffic_sources: ChannelAnalyticsData["traffic_sources"]
+  retention: { elapsed_ratio: number; audience_watch_ratio: number; relative_retention: number }[]
+}
 export type ElevenAccount = {
   tier: string; used: number; limit: number; remaining: number; resets_at: number | null
   models: { id: string; name: string; credits_per_char: number }[]
@@ -218,6 +250,9 @@ export const api = {
     call<{ name: string; url: string; bytes: number }>("POST", `/api/projects/${pid}/thumbnail`, body),
   saveThumbnail: (pid: string, name: string) => call<{ path: string }>("POST", `/api/thumbnails/${pid}/${name}/save`),
   elevenAccount: () => call<ElevenAccount>("GET", "/api/elevenlabs/account"),
+  channelAnalytics: (days: number) => call<ChannelAnalyticsData>("GET", `/api/youtube/analytics?days=${days}`),
+  channelVideo: (video: string, days: number) =>
+    call<ChannelVideoData>("GET", `/api/youtube/video?video=${encodeURIComponent(video)}&days=${days}`),
   competitors: () => call<CompetitorList>("GET", "/api/competitors"),
   addCompetitor: (channel: string, limit = 60) => call<{ job_id: string }>("POST", "/api/competitors", { channel, limit }),
   deleteCompetitor: (cid: string) => call<{ ok: boolean }>("DELETE", `/api/competitors/${cid}`),

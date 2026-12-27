@@ -19,6 +19,16 @@ cd frontend && npx tsc --noEmit -p . && npx vitest run && npm run build   # back
 - Known failures on macOS, unrelated to the narration work: `test_cleanup.py::test_delete_old_exports_and_a_project`,
   `test_dialog.py::test_tk_initialises_in_this_environment`, `test_store.py::test_list_orders_by_last_edit`.
 
+## Creator brain (packaging decisions)
+
+Before any hook, audio, subtitle, or thumbnail/first-frame work, read
+`.opencode/agents/shorts-brain.md` — the Shorts Brain agent spec (Mindova-system
+packaging, highlighted-character thumbnail treatment, frame scoring /100, and
+publish checklist). Its measured baseline is `docs/thumbnail-ratings-2026-12-10.md`;
+own-channel results come from `/api/youtube/analytics` and `/api/youtube/video`.
+Never re-upload another creator's edit as a shortcut; the spec's prime directive
+is clone the system, not the files.
+
 ## The Shorts narration workflow
 
 1. **Import** — `POST /api/urls/import` downloads the URL (yt-dlp) and creates a project whose scene covers the
@@ -112,4 +122,8 @@ line's window, measured duration, fit or overrun), `beat_fill` (lengthening atte
 - Cue frames come from evenly spaced stills, so a line can land just before a cut (for example a "driving" line
   over a celebration shot). Detecting shot changes before sampling would fix this.
 - The model doesn't see a transcript of the original audio.
+- Emoji in overlay text are drawn with the bundled colour emoji font (`render/raster.py`), scaled
+  from its bitmap strike and baseline-aligned. Pillow here has no Raqm shaping, so ZWJ sequences
+  render as their component emoji (skin-tone and VS16 modifiers are dropped) and flags as
+  regional-indicator letter tiles instead of one flag glyph.
 - There is no LangGraph-style resume. A failed voice job reruns, but cached takes make the rerun cheap.

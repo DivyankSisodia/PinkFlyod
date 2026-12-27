@@ -654,9 +654,18 @@ def _project_overlays(c: _Ctx, title_bar: dict | None, title_h: int, total: floa
     wm = ov["watermark"]
     if wm:
         alpha = f"{round(wm['opacity'] * 255):02X}"
-        style = {"font_family": "inter", "font_size_px": 34, "color": f"#FFFFFF{alpha}", "stroke_color": "#00000000",
-                 "stroke_px": 0, "box_color": None, "uppercase": False}
-        rid = c.raster({"kind": "text", "text": wm["text"], "anchor": {"x": 0.5, "y": 0.97}, "style": style})
+        style = {"font_family": wm.get("font_family") or "inter", "font_size_px": wm.get("size_px", 34),
+                 "color": f"#FFFFFF{alpha}",
+                 "stroke_color": "#00000000", "stroke_px": 0, "box_color": None, "uppercase": False}
+        spec = {"kind": "text", "text": wm["text"], "style": style}
+        if wm.get("anchor"):
+            # A placed watermark may go anywhere on the frame, outside the Shorts safe area too: lay it out in the
+            # whole frame, so the anchor is a fraction of the frame and the text is kept just inside its edges.
+            spec |= {"anchor": {"x": wm["anchor"]["x"], "y": wm["anchor"]["y"]},
+                     "safe": {"x": 0, "y": 0, "w": c.W, "h": c.H}}
+        else:
+            spec["anchor"] = {"x": 0.5, "y": 0.97}      # never placed: the original spot inside the safe area
+        rid = c.raster(spec)
         out.append({"kind": "watermark", "raster": rid, "start_s": 0.0, "end_s": total})
     return out
 

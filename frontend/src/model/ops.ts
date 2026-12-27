@@ -638,10 +638,31 @@ export function setPublishMeta(doc: Project, patch: {
 
 export function setWatermark(doc: Project, text: string | null, opacity?: number) {
   if (text === null || !text.trim()) { doc.overlays.watermark = null; return }
+  const cur = doc.overlays.watermark
   doc.overlays.watermark = {
+    ...cur,
     text: text.slice(0, 40),
-    opacity: round3(clamp(opacity ?? doc.overlays.watermark?.opacity ?? 0.6, 0.1, 1)),
+    opacity: round3(clamp(opacity ?? cur?.opacity ?? 0.6, 0.1, 1)),
   }
+}
+
+/** Where an unplaced watermark sits: a fraction of the Shorts safe area (placed ones use the whole frame). */
+export const WATERMARK_DEFAULT_ANCHOR = { x: 0.5, y: 0.97 }
+export const WATERMARK_DEFAULT_SIZE = 34
+
+/** Move or resize the watermark. ``anchor`` is its centre as a fraction of the whole frame. */
+export function setWatermarkPlacement(doc: Project, patch: { anchor?: { x: number; y: number }; size_px?: number }) {
+  const wm = doc.overlays.watermark
+  if (!wm) return
+  if (patch.anchor) wm.anchor = { x: round3(clamp(patch.anchor.x, 0, 1)), y: round3(clamp(patch.anchor.y, 0, 1)) }
+  if (patch.size_px !== undefined) wm.size_px = Math.round(clamp(patch.size_px, 16, 120))
+}
+
+export function resetWatermarkPlacement(doc: Project) {
+  const wm = doc.overlays.watermark
+  if (!wm) return
+  delete wm.anchor
+  delete wm.size_px
 }
 
 // ── scenes ─────────────────────────────────────────────────────────────

@@ -315,6 +315,32 @@ def test_hook_title_and_watermark_are_project_overlays(example):
     assert ("hook", 0, 2.5) in kinds and kinds[-1][0] == "watermark"
 
 
+def test_watermark_position_and_size_are_used_when_set(example):
+    from shorts_studio.schema import validate_document
+    doc = example("quick-short-13s")
+    doc["overlays"]["watermark"] = {"text": "@me", "opacity": 0.6}
+    spec = resolve(doc)["rasters"][resolve(doc)["overlays"][-1]["raster"]]
+    assert spec["anchor"] == {"x": 0.5, "y": 0.97} and spec["style"]["font_size_px"] == 34   # old projects unchanged
+    doc["overlays"]["watermark"].update(anchor={"x": 0.1, "y": 0.2}, size_px=60)
+    assert validate_document(doc) == []
+    tl = resolve(doc)
+    spec = tl["rasters"][tl["overlays"][-1]["raster"]]
+    assert spec["anchor"] == {"x": 0.1, "y": 0.2} and spec["style"]["font_size_px"] == 60
+    assert spec["safe"] == {"x": 0, "y": 0, "w": tl["output"]["width"], "h": tl["output"]["height"]}
+
+
+def test_a_placed_watermark_can_sit_below_the_safe_area(example):
+    from shorts_studio.render.raster import draw
+    doc = example("quick-short-13s")
+    doc["overlays"]["watermark"] = {"text": "@me", "opacity": 1, "anchor": {"x": 0.5, "y": 1}, "size_px": 40}
+    tl = resolve(doc)
+    rid = tl["overlays"][-1]["raster"]
+    img, _ = draw(tl["rasters"][rid])
+    box = img.getbbox()                                   # the drawn text, in output pixels
+    safe_bottom = tl["safe_area"]["y"] + tl["safe_area"]["h"]
+    assert box[1] > safe_bottom and box[3] <= tl["output"]["height"]
+
+
 def test_subtitle_hook_is_drawn_like_the_captions_without_a_box(example):
     from shorts_studio.render.raster import draw
     from shorts_studio.timeline.resolve import hook_words

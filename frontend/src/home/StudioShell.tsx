@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react"
 import { WorkspaceIcon } from "./WorkspaceIcon"
 import "./workspace.css"
 
-type Page = "home" | "gameplay" | "settings" | "activity" | "research"
+type Page = "home" | "gameplay" | "settings" | "activity" | "research" | "analytics"
 
 function jumpTo(id: string) {
   const target = document.getElementById(id)
@@ -14,7 +14,7 @@ export function StudioShell({ page, children, onFilesDrop }: {
   page: Page; children: ReactNode; onFilesDrop?: (files: FileList) => void
 }) {
   const labels = {
-    home: "New short", gameplay: "Gameplay library", activity: "Activity", settings: "AI settings", research: "Channel research",
+    home: "New short", gameplay: "Gameplay library", activity: "Activity", settings: "AI settings", research: "Channel research", analytics: "Channel analytics",
   }
   const hash = location.hash
   useEffect(() => {
@@ -55,6 +55,9 @@ export function StudioShell({ page, children, onFilesDrop }: {
           </a>
           <a href="#/research" aria-current={page === "research" ? "page" : undefined}>
             <WorkspaceIcon name="research" size={18} /> Channel research
+          </a>
+          <a href="#/analytics" aria-current={page === "analytics" ? "page" : undefined}>
+            <WorkspaceIcon name="analytics" size={18} /> Channel analytics
           </a>
           <a href="#/activity" aria-current={page === "activity" ? "page" : undefined}>
             <WorkspaceIcon name="activity" size={18} /> Activity

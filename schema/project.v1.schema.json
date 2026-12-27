@@ -910,7 +910,16 @@
               "required": ["text", "opacity"],
               "properties": {
                 "text": { "type": "string", "maxLength": 40 },
-                "opacity": { "$ref": "#/$defs/unit" }
+                "opacity": { "$ref": "#/$defs/unit" },
+                "font_family": { "type": "string", "maxLength": 40, "description": "Watermark font family (bundled slug, e.g. pacifico). Missing = Inter." },
+                "anchor": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["x", "y"],
+                  "description": "Centre of the watermark as a fraction of the whole frame; it may sit outside the Shorts safe area. Missing = bottom centre of the safe area.",
+                  "properties": { "x": { "$ref": "#/$defs/unit" }, "y": { "$ref": "#/$defs/unit" } }
+                },
+                "size_px": { "type": "number", "minimum": 16, "maximum": 120, "description": "Font size at output resolution. Missing = 34." }
               }
             }
           ]
